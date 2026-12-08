@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="color-scheme" content="dark">
+<title>الماسح — مواكب النجاح</title>
+<meta name="theme-color" content="#1c1416">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="الماسح">
+<link rel="icon" type="image/png" href="icon-180.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preconnect" href="https://www.gstatic.com">
+<link rel="preconnect" href="https://firestore.googleapis.com">
+<link rel="preconnect" href="https://identitytoolkit.googleapis.com">
+<link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js">
+<link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js">
+<link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js">
+<link rel="preload" as="script" href="vendor/zxing-reader.js">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#1c1416;--panel:#2a1f21;--panel2:#352729;--line:#4a3639;--ink:#fbf1f0;--muted:#c9b3b4;--rose:#E8A5A5;--rose-dk:#A8545A;
+  --ok:#17834F;--ok-soft:#d9f3e5;--bad:#C92A47;--warn:#B87400;
+  box-sizing:border-box;
+}
+*,*::before,*::after{box-sizing:inherit}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Readex Pro","Segoe UI",Tahoma,"Noto Sans Arabic",sans-serif;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--rose);outline-offset:2px}
+.page{min-height:100%;padding:calc(18px + env(safe-area-inset-top,0px)) 16px calc(24px + env(safe-area-inset-bottom,0px));max-width:520px;margin:0 auto}
+.brand{display:flex;align-items:center;gap:12px;margin:8px 0 22px}
+.brand img{width:54px;height:auto}
+.brand b{display:block;font-size:19px}
+.brand span{color:var(--muted);font-size:13px}
+.inp{width:100%;font:inherit;font-size:17px;color:var(--ink);background:var(--panel);border:1.5px solid var(--line);border-radius:14px;padding:13px 14px;outline:none}
+.inp:focus{border-color:var(--rose)}
+.lbl{display:block;font-size:13.5px;color:var(--muted);margin:14px 0 6px}
+.btn{display:block;width:100%;border:0;border-radius:14px;padding:14px;font-weight:700;font-size:16px;background:var(--rose);color:#2a1517;margin-top:16px}
+.btn.ghost{background:transparent;border:1.5px solid var(--line);color:var(--ink);font-weight:600}
+.btn:disabled{opacity:.5}
+.err{color:#ff9fb0;font-size:14px;min-height:22px;margin-top:10px}
+.muted{color:var(--muted)}
+.chk{display:flex;align-items:center;gap:8px;margin-top:12px;color:var(--muted);font-size:14px}
+.party{display:block;width:100%;text-align:right;background:var(--panel);border:1.5px solid var(--line);border-radius:16px;padding:14px 16px;margin-top:10px}
+.party b{display:block;font-size:17px}
+.party span{color:var(--muted);font-size:13.5px}
+.party.on{border-color:var(--rose)}
+
+/* ───── شاشة المسح ───── */
+.scan{position:fixed;inset:0;display:flex;flex-direction:column;background:#000}
+.bar{display:flex;align-items:center;gap:10px;padding:calc(8px + env(safe-area-inset-top,0px)) 12px 8px;background:var(--bg);z-index:3}
+.bar .t{flex:1;min-width:0}
+.bar .t b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .t span{font-size:12.5px;color:var(--muted)}
+.count{font-size:22px;font-weight:700;direction:rtl;white-space:nowrap}
+.count small{font-size:13px;color:var(--muted);font-weight:500}
+.dot{width:10px;height:10px;border-radius:50%;background:#2fbf71;flex:none}
+.dot.off{background:#e0a400}
+.ib{width:42px;height:42px;border-radius:12px;border:1.5px solid var(--line);background:var(--panel);display:inline-flex;align-items:center;justify-content:center;flex:none;font-size:18px}
+.ib.on{background:var(--rose);color:#2a1517;border-color:var(--rose)}
+.cam{position:relative;flex:1;min-height:0;overflow:hidden;background:#000}
+.cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.frame{position:absolute;left:50%;top:50%;width:min(68vmin,340px);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:22px;box-shadow:0 0 0 100vmax rgba(0,0,0,.35);pointer-events:none}
+.frame::before{content:"";position:absolute;inset:0;border-radius:22px;border:3px solid rgba(255,255,255,.85);-webkit-mask:linear-gradient(#000 0 0) top/100% 28% no-repeat,linear-gradient(#000 0 0) bottom/100% 28% no-repeat;mask:linear-gradient(#000 0 0) top/100% 28% no-repeat,linear-gradient(#000 0 0) bottom/100% 28% no-repeat}
+.cam .hint{position:absolute;left:0;right:0;bottom:14px;text-align:center;color:#fff;font-size:14px;text-shadow:0 1px 3px #000}
+.flash{position:absolute;inset:0;pointer-events:none;opacity:0;border:14px solid transparent}
+.flash.ok{border-color:var(--ok);opacity:1}
+.flash.bad{border-color:var(--bad);opacity:1}
+.flash.warn{border-color:var(--warn);opacity:1}
+@media (prefers-reduced-motion:no-preference){.flash{transition:opacity .5s ease-out .25s}}
+.start{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(28,20,22,.92);text-align:center;padding:24px}
+.start .btn{max-width:300px;font-size:18px;padding:16px}
+.res{background:var(--panel);padding:14px 16px 12px;min-height:118px;z-index:3;border-top:4px solid var(--line)}
+.res.ok{border-top-color:var(--ok);background:#13261c}
+.res.bad{border-top-color:var(--bad);background:#2e1419}
+.res.warn{border-top-color:var(--warn);background:#2b2111}
+.res .h{display:flex;align-items:center;gap:10px}
+.res .ic{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700;flex:none;background:var(--line)}
+.res.ok .ic{background:var(--ok);color:#fff}.res.bad .ic{background:var(--bad);color:#fff}.res.warn .ic{background:var(--warn);color:#fff}
+.res .st{font-size:15px;font-weight:600}
+.res .nm{font-size:24px;font-weight:700;line-height:1.3;margin-top:6px}
+.res .meta{color:var(--muted);font-size:14px;margin-top:2px}
+.res .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.tag{display:inline-block;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:600;background:var(--panel2);color:var(--ink)}
+.tag.seat{background:var(--rose);color:#2a1517;font-size:15px}
+.tag.pay{background:#5a4210;color:#ffd98a}
+.res .acts{display:flex;gap:8px;margin-top:10px}
+.res .acts button{flex:1;border-radius:12px;border:1.5px solid var(--line);background:transparent;padding:9px;font-weight:600;font-size:14px}
+.res .idle{color:var(--muted);text-align:center;padding:22px 0}
+.foot{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));background:var(--bg);z-index:3}
+.foot .btn{margin:0;flex:1;padding:13px}
+
+/* ───── الأوراق المنبثقة ───── */
+.sheet{position:fixed;inset:0;z-index:20;background:var(--bg);display:flex;flex-direction:column}
+.sheet .sh{display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 10px;border-bottom:1px solid var(--line)}
+.sheet .sh h2{flex:1;margin:0;font-size:17px}
+.sheet .sb{flex:1;overflow:auto;padding:12px 12px calc(20px + env(safe-area-inset-bottom,0px));-webkit-overflow-scrolling:touch}
+.row{display:flex;align-items:center;gap:10px;width:100%;text-align:right;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:11px 12px;margin-top:8px}
+.row .m{flex:1;min-width:0}
+.row b{display:block;font-size:16px}
+.row .s{color:var(--muted);font-size:13px}
+.in{color:#7ee2a8;font-size:13px;font-weight:600;white-space:nowrap}
+.go{border:0;border-radius:12px;background:var(--ok);color:#fff;font-weight:700;padding:10px 14px;flex:none}
+.undo{border:1.5px solid var(--line);border-radius:12px;background:transparent;padding:8px 10px;font-size:13px;flex:none}
+.empty{color:var(--muted);text-align:center;padding:30px 10px}
+.menu .row{cursor:pointer}
+.toast{position:fixed;bottom:calc(150px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:999px;font-size:14px;z-index:99;max-width:90vw;text-align:center}
+.loading{text-align:center;color:var(--muted);padding:80px 0}
+</style>
+</head>
+<body>
+<div id="app"><div class="loading">جارٍ التحميل...</div></div>
+<script src="tickets.js"></script>
+<script>
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyBUMQnbWFBuKyWbhUY-GkN90hUds-1JIsg",
+  authDomain: "hudaalshaer.firebaseapp.com",
+  projectId: "hudaalshaer",
+  storageBucket: "hudaalshaer.firebasestorage.app",
+  messagingSenderId: "30908984426",
+  appId: "1:30908984426:web:d2af2fe0c8fa052ed1ae13"
+};
+const DEV = /(^|[-.])dev([-.]|$)|--|^localhost$|^127\.0\.0\.1$/.test(location.hostname);
+const P = DEV ? 'sevdev_' : 'sev_';
+const ADMIN_EMAIL = 'admin@sev-schools.app';
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const AR = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
+const toEn = s => String(s || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+// اسم المستخدم من الموبايل: لوحة المفاتيح قد تضيف حرفاً كبيراً، مسافة، نقطة بعد مسافتين، أو علامات اتجاه مخفية (عند النسخ من واتساب)
+const normUser = v => toEn(String(v || '')).replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\u00A0]/g, '').trim().toLowerCase().replace(/[\s\/]+/g, '').replace(/^[.,،:;'"«»]+|[.,،:;'"«»]+$/g, '');
+// البحث عن الحساب: من الخادم مباشرة (لا من النسخة المحفوظة على الجهاز)، وإن لم يوجد نفحص النسخة الأخرى (الحقيقية/التجريبية)
+async function findLogin(un) {
+  const get = (pre) => fs.collection(pre + 'logins').doc(un).get({ source: 'server' });
+  const m = await get(P);
+  if (m.exists) return m.data().email;
+  let other = null; try { other = await get(DEV ? 'sev_' : 'sevdev_'); } catch (e) {}
+  throw { code: other && other.exists ? 'x-otherenv' : 'x-nouser' };
+}
+const loginErr = (e, un) => e.code === 'x-otherenv' ? (DEV ? `الحساب «${un}» موجود على اللوحة الحقيقية، وهذه نسخة التجربة. افتح الرابط بدون ‎-dev‎.` : `الحساب «${un}» موجود على نسخة التجربة (-dev) فقط، وليس هنا. أنشئه من «الصلاحيات» في هذه اللوحة.`)
+  : e.code === 'x-nouser' ? `اسم المستخدم «${un}» غير موجود.`
+  : e.code === 'unavailable' || e.code === 'failed-precondition' ? 'لا يوجد اتصال بالخادم. تأكد من الإنترنت ثم حاول.' : '';
+const lsGet = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+function toast(t) { document.querySelectorAll('.toast').forEach(x => x.remove()); const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2600); }
+async function sha(t) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
+function fmtClock(ms) { if (!ms) return ''; const d = new Date(ms), h = d.getHours(), m = d.getMinutes(); return AR(((h + 11) % 12) + 1 + ':' + String(m).padStart(2, '0')) + (h >= 12 ? ' م' : ' ص'); }
+if (DEV) document.title = '[تجريبي] ' + document.title;
+
+function loadScript(src, ms) {
+  return new Promise((res, rej) => {
+    const s = document.createElement('script'); let done = false;
+    const t = setTimeout(() => { if (!done) { done = true; s.remove(); rej(new Error('timeout')); } }, ms || 20000);
+    s.src = src; s.async = false;
+    s.onload = () => { if (!done) { done = true; clearTimeout(t); res(); } };
+    s.onerror = () => { if (!done) { done = true; clearTimeout(t); s.remove(); rej(new Error('load ' + src)); } };
+    document.head.appendChild(s);
+  });
+}
+const FB_V = '10.12.2', FB_CDNS = ['https://www.gstatic.com/firebasejs/' + FB_V + '/', 'https://cdn.jsdelivr.net/npm/firebase@' + FB_V + '/'];
+async function loadFirebase() {
+  let last;
+  for (const base of FB_CDNS) {
+    try { const need = ['app', 'auth', 'firestore'].filter(m => !(window.firebase && (m === 'app' ? firebase.initializeApp : firebase[m]))); await Promise.all(need.map(m => loadScript(base + 'firebase-' + m + '-compat.js'))); return; }
+    catch (e) { last = e; }
+  }
+  throw last;
+}
+
+/* ═════════ الحالة ═════════ */
+let APP, fs, auth, ME = null, S = {}, PARTIES = [], SCHOOLS = {}, PARTY = null, CHAIRS_PIN = null;
+let REGS = [], STAFF = [], IDX = new Map(), FAM = new Map(), CHK = new Map(), CHAIRS = {};
+let unsubs = [], LOGIN_MSG = '', PENDING = 0, NO_TID = 0, READY = false;
+const DEV_ID = lsGet('gate_dev') || (() => { const v = MWT.newTid(); lsSet('gate_dev', v); return v; })();
+let GATE_NAME = lsGet('gate_name') || '';
+const C = () => MWT.cfg(S);
+const fee = () => { const f = Number(S.fee); return isFinite(f) && f >= 0 ? f : 500; };
+const schName = id => !id ? 'بدون مدرسة' : id === 'GENERAL' ? 'الرابط العام' : (SCHOOLS[id] || '— مدرسة محذوفة');
+
+/* ═════════ الدخول ═════════ */
+function renderLogin(msg) {
+  stopCamera();
+  $('#app').innerHTML = `<div class="page"><div class="brand"><img src="logo.webp" alt="" width="54" height="51"><div><b>ماسح الدخول</b><span>${esc(S.title || 'مواكب النجاح لعام 2026')}</span></div></div>
+    <label class="lbl" for="un">اسم المستخدم (فارغ للإدارة)</label><input class="inp" id="un" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" dir="ltr">
+    <label class="lbl" for="pw">كلمة المرور</label><input class="inp" id="pw" type="password" autocomplete="current-password">
+    <div class="err" id="lerr">${esc(msg || '')}</div>
+    <button class="btn" id="lbtn">دخول</button>
+    <p class="muted" style="font-size:13px;margin-top:18px">حساب الماسح يُنشأ من لوحة التحكم ← «الصلاحيات» ← «بوابة الدخول (الماسح)».</p></div>`;
+  const go = async () => {
+    const pw = $('#pw').value; if (pw.length < 4) { $('#lerr').textContent = 'كلمة المرور ٤ أحرف على الأقل.'; return; }
+    $('#lbtn').disabled = true; $('#lerr').textContent = '';
+    try {
+      const fpw = await sha('sev:' + pw), un = normUser($('#un').value);
+      let email = ADMIN_EMAIL;
+      if (un && un !== 'admin') email = await findLogin(un);
+      await auth.signInWithEmailAndPassword(email, fpw);
+    } catch (e) {
+      $('#lbtn').disabled = false;
+      $('#lerr').textContent = loginErr(e, normUser($('#un').value)) || /wrong-password|invalid-credential|invalid-login|user-not-found/.test(e.code || '') ? 'كلمة المرور غير صحيحة.' : e.code === 'auth/too-many-requests' ? 'محاولات كثيرة. انتظر قليلاً ثم حاول.' : 'تعذّر الدخول. تحقق من الاتصال.';
+    }
+  };
+  $('#lbtn').onclick = go; $('#pw').onkeydown = e => { if (e.key === 'Enter') go(); }; $('#un').onkeydown = e => { if (e.key === 'Enter') $('#pw').focus(); };
+}
+
+/* ═════════ اختيار الحفلة ═════════ */
+function listenBase() {
+  unsubs.push(fs.collection(P + 'settings').doc('app').onSnapshot(d => { S = d.exists ? d.data() : {}; if (PARTY) { rebuild(); renderResultIdle(); } }, e => console.warn(e)));
+  unsubs.push(fs.collection(P + 'parties').onSnapshot(q => {
+    PARTIES = q.docs.map(d => Object.assign({ id: d.id }, d.data())).sort((a, b) => ((a.date || '') + (a.time || '')).localeCompare((b.date || '') + (b.time || '')));
+    if (PARTY) { PARTY = PARTIES.find(p => p.id === PARTY.id) || PARTY; updateBar(); } else if ($('#parties')) renderPick();
+  }, e => console.warn(e)));
+  unsubs.push(fs.collection(P + 'schools').onSnapshot(q => { SCHOOLS = {}; q.docs.forEach(d => SCHOOLS[d.id] = d.data().name || ''); if (PARTY) rebuild(); }, e => console.warn(e)));
+  unsubs.push(fs.collection(P + 'settings').doc('chairs').onSnapshot(d => { CHAIRS_PIN = d.exists ? (d.data().map || null) : null; if (PARTY) rebuild(); }, () => {}));
+}
+function renderPick() {
+  stopCamera();
+  const last = lsGet('gate_party');
+  $('#app').innerHTML = `<div class="page"><div class="brand"><img src="logo.webp" alt="" width="54" height="51"><div><b>اختر الحفلة</b><span>${esc(ME.name || '')}</span></div></div>
+    ${C().on ? '' : '<div class="err" style="margin:0 0 6px">بطاقات الدخول غير مفعّلة من لوحة التحكم. يمكنك المتابعة، لكن البطاقات لا تظهر للطالبات بعد.</div>'}
+    <label class="lbl" for="gname">اسم هذا الجهاز أو الباب (يظهر مع كل دخول)</label><input class="inp" id="gname" value="${esc(GATE_NAME)}" placeholder="مثلاً: الباب الرئيسي">
+    <div id="parties">${PARTIES.map(p => `<button class="party ${last === p.id ? 'on' : ''}" data-p="${p.id}"><b>${esc(p.name || 'حفلة')}</b><span>${esc(MWT.when(p) || '')}</span></button>`).join('') || '<div class="empty">لا توجد حفلات بعد.</div>'}</div>
+    <button class="btn ghost" id="outBtn">خروج</button></div>`;
+  document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => {
+    GATE_NAME = $('#gname').value.trim().slice(0, 40); lsSet('gate_name', GATE_NAME);
+    lsSet('gate_party', b.dataset.p); openParty(PARTIES.find(p => p.id === b.dataset.p));
+  });
+  $('#outBtn').onclick = () => auth.signOut();
+}
+
+/* ═════════ تحميل قائمة الحفلة على الجهاز ═════════
+   كل التسجيلات والكادر وحالات الدخول لهذه الحفلة تُحفظ على الجهاز (Firestore offline)،
+   فالمسح لا ينتظر الخادم أبداً، ويعمل حتى لو انقطع الإنترنت، والمزامنة تتم وحدها */
+let pUnsubs = [];
+function openParty(p) {
+  pUnsubs.forEach(u => u()); pUnsubs = [];
+  PARTY = p; REGS = []; STAFF = []; CHK = new Map(); IDX = new Map(); FAM = new Map(); READY = false;
+  renderScan();
+  let got = 0; const ready = () => { if (++got === 3) { READY = true; rebuild(); renderResultIdle(); } };
+  const once = f => { let first = true; return q => { f(q); if (first) { first = false; ready(); } else rebuild(); }; };
+  pUnsubs.push(fs.collection(P + 'regs').where('partyId', '==', p.id).onSnapshot(once(q => { REGS = q.docs.map(d => Object.assign({ id: d.id }, d.data())); }), e => loadErr(e)));
+  pUnsubs.push(fs.collection(P + 'staff').onSnapshot(once(q => { STAFF = q.docs.map(d => Object.assign({ key: d.id }, d.data())); }), e => loadErr(e)));
+  pUnsubs.push(fs.collection(P + 'checkins').where('partyId', '==', p.id).onSnapshot(once(q => {
+    const m = new Map();
+    q.docs.forEach(d => { const x = d.data(); m.set(d.id, { by: x.byName || '', atMs: x.at && x.at.toMillis ? x.at.toMillis() : x.atMs, src: x.src }); });
+    // دخول سجّلناه على هذا الجهاز ولم يصل للخادم بعد: يبقى
+    CHK.forEach((v, k) => { if (v.local && !m.has(k)) m.set(k, v); });
+    CHK = m;
+  }), e => loadErr(e)));
+}
+function loadErr(e) { console.error(e); toast(e && e.code === 'permission-denied' ? 'لا توجد صلاحية. تأكد من نشر قواعد Firestore الجديدة.' : 'تعذّر تحميل القائمة'); }
+function rebuild() {
+  if (!PARTY) return;
+  IDX = new Map(); FAM = new Map(); NO_TID = 0;
+  STAFF.filter(st => st.partyId === PARTY.id).forEach(st => MWT.staffPersons(st).forEach(x => { if (x.tid) IDX.set(x.tid, x); else NO_TID++; }));
+  REGS.forEach(r => { const ps = MWT.persons(r, S); FAM.set(r.id, ps); ps.forEach(x => { if (x.tid) IDX.set(x.tid, x); else NO_TID++; }); });
+  CHAIRS = CHAIRS_PIN || MWT.chairMap(PARTY.id, { regs: REGS, staff: STAFF, schoolName: schName, start: PARTY.chairStart || S.chairStart });
+  updateBar();
+}
+function counts() { let n = 0; IDX.forEach((v, k) => { if (CHK.has(k)) n++; }); return [n, IDX.size]; }
+function updateBar() {
+  const c = $('#cnt'); if (!c) return;
+  const [n, t] = counts();
+  c.innerHTML = `${AR(n)} <small>من ${AR(t)}</small>`;
+  const d = $('#net'); if (d) { const on = navigator.onLine; d.className = 'dot' + (on ? '' : ' off'); d.title = on ? 'متصل' : 'بدون اتصال'; }
+  const s = $('#sub'); if (s) s.textContent = !READY ? 'جارٍ تحميل القائمة...' : (navigator.onLine ? '' : 'بدون اتصال • ') + (PENDING ? `بانتظار المزامنة: ${AR(PENDING)}` : (GATE_NAME || 'جاهز'));
+}
+window.addEventListener('online', updateBar); window.addEventListener('offline', updateBar);
+
+/* ═════════ شاشة المسح ═════════ */
+function renderScan() {
+  $('#app').innerHTML = `<div class="scan">
+    <div class="bar"><span class="dot" id="net"></span><div class="t"><b>${esc(PARTY.name || 'الحفلة')}</b><span id="sub">جارٍ تحميل القائمة...</span></div><div class="count" id="cnt" aria-live="polite">—</div><button class="ib" id="menuBtn" aria-label="القائمة">☰</button></div>
+    <div class="cam" id="cam"><video id="vid" playsinline muted autoplay></video><div class="frame" aria-hidden="true"></div><div class="flash" id="flash"></div><div class="hint" id="hint">وجّه الكاميرا نحو رمز البطاقة</div>
+      <div class="start" id="start"><b style="font-size:19px">جاهز للمسح</b><span class="muted">اضغط لتشغيل الكاميرا. الشاشة تبقى مضاءة أثناء المسح.</span><button class="btn" id="startBtn">تشغيل الكاميرا</button></div></div>
+    <div class="res" id="res" aria-live="assertive"><div class="idle">ابدأ المسح أو ابحث بالاسم</div></div>
+    <div class="foot"><button class="btn" id="findBtn">بحث بالاسم</button><button class="ib" id="torchBtn" aria-label="الإضاءة" hidden>🔦</button><button class="ib" id="flipBtn" aria-label="تبديل الكاميرا">⟳</button></div>
+  </div>`;
+  $('#startBtn').onclick = () => { unlockAudio(); startCamera(); };
+  $('#findBtn').onclick = () => openSearch();
+  $('#menuBtn').onclick = openMenu;
+  $('#flipBtn').onclick = flipCamera;
+  $('#torchBtn').onclick = toggleTorch;
+  updateBar();
+  // إذا سبق تشغيل الكاميرا على هذا الجهاز: نحاول مباشرة (المتصفح يتذكر الإذن)
+  if (lsGet('gate_cam_ok')) startCamera(true);
+}
+function renderResultIdle() { const r = $('#res'); if (r && r.querySelector('.idle')) r.innerHTML = `<div class="idle">${IDX.size ? 'ابدأ المسح أو ابحث بالاسم' : 'لا يوجد أشخاص لهم بطاقات في هذه الحفلة'}${NO_TID ? ` • ${AR(NO_TID)} بدون رمز (أصدِرها من اللوحة)` : ''}</div>`; updateBar(); }
+
+/* ───── الصوت والاهتزاز: إشارة واضحة بدون النظر للشاشة ───── */
+let AC = null;
+function unlockAudio() { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); } catch (e) {} }
+function beep(kind) {
+  try {
+    if (!AC) return;
+    const tone = (f, t0, d) => { const o = AC.createOscillator(), g = AC.createGain(); o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(.0001, AC.currentTime + t0); g.gain.exponentialRampToValueAtTime(.35, AC.currentTime + t0 + .01); g.gain.exponentialRampToValueAtTime(.0001, AC.currentTime + t0 + d); o.connect(g).connect(AC.destination); o.start(AC.currentTime + t0); o.stop(AC.currentTime + t0 + d + .02); };
+    if (kind === 'ok') tone(1046, 0, .12); else if (kind === 'warn') { tone(660, 0, .12); tone(660, .16, .12); } else { tone(220, 0, .2); tone(180, .24, .3); }
+  } catch (e) {}
+  try { if (navigator.vibrate) navigator.vibrate(kind === 'ok' ? 60 : kind === 'warn' ? [80, 60, 80] : [220, 80, 220]); } catch (e) {}
+}
+function flash(kind) { const f = $('#flash'); if (!f) return; f.className = 'flash ' + kind; void f.offsetWidth; setTimeout(() => { f.className = 'flash'; }, 30); }
+
+/* ═════════ الكاميرا والقراءة السريعة ═════════
+   ١) القارئ المدمج في المتصفح (BarcodeDetector) حيث يتوفر — أسرع شيء على أندرويد
+   ٢) قارئ ZXing (WebAssembly، محفوظ على الموقع نفسه) — للآيفون وكل الأجهزة الأخرى، ويعمل أيضاً احتياطاً على أندرويد
+   الرمز في البطاقة قصير جداً (الإصدار ١: ٢١×٢١ مربعاً) فيُقرأ من بعيد وبسرعة */
+const SC = { stream: null, track: null, native: null, zx: false, zxP: null, run: false, busy: false, frame: 0, cv: null, g: null, torch: false, wake: null, paused: false };
+const ZX_OPTS = { formats: ['QRCode'], tryHarder: false, tryRotate: false, tryInvert: false, tryDownscale: true, maxNumberOfSymbols: 1 };
+const ZX_HARD = Object.assign({}, ZX_OPTS, { tryHarder: true });
+function prepZX() {
+  if (SC.zxP) return SC.zxP;
+  SC.zxP = (window.ZXingWASM ? Promise.resolve() : loadScript('vendor/zxing-reader.js'))
+    .then(() => ZXingWASM.prepareZXingModule({ overrides: { locateFile: (path, prefix) => path.endsWith('.wasm') ? new URL('vendor/' + path, location.href).href : prefix + path }, fireImmediately: true }))
+    .then(() => { SC.zx = true; })
+    .catch(e => { console.warn('zxing', e); SC.zxP = null; });
+  return SC.zxP;
+}
+async function prepNative() {
+  if (SC.native !== null) return;
+  SC.native = false;
+  try { if ('BarcodeDetector' in window) { const f = await BarcodeDetector.getSupportedFormats(); if (f.indexOf('qr_code') >= 0) SC.native = new BarcodeDetector({ formats: ['qr_code'] }); } } catch (e) {}
+}
+async function startCamera(auto) {
+  stopCamera(true);
+  const st = $('#start'); if (st) st.querySelector('.btn').textContent = 'جارٍ التشغيل...';
+  const base = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+  const devId = lsGet('gate_cam');
+  try {
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: devId ? Object.assign({ deviceId: { exact: devId } }, base) : Object.assign({ facingMode: { ideal: 'environment' } }, base) }); }
+    catch (e) { if (!devId) throw e; lsSet('gate_cam', null); stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: Object.assign({ facingMode: { ideal: 'environment' } }, base) }); }
+    SC.stream = stream; SC.track = stream.getVideoTracks()[0];
+    const v = $('#vid'); if (!v) { stopCamera(); return; }
+    v.srcObject = stream; v.setAttribute('playsinline', ''); v.muted = true;
+    await v.play();
+    lsSet('gate_cam_ok', true);
+    if (st) st.remove();
+    // تركيز تلقائي مستمر، وزر الإضاءة إذا كان مدعوماً
+    try {
+      const caps = SC.track.getCapabilities ? SC.track.getCapabilities() : {};
+      if (caps.focusMode && caps.focusMode.indexOf('continuous') >= 0) await SC.track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+      const tb = $('#torchBtn'); if (tb) tb.hidden = !caps.torch;
+    } catch (e) {}
+    keepAwake();
+    await prepNative();
+    prepZX(); // يُحمَّل دائماً: للآيفون، واحتياطاً على أندرويد
+    if (!SC.native) await prepZX();
+    SC.run = true; SC.frame = 0; SC.busy = false;
+    loop();
+  } catch (e) {
+    console.error(e);
+    const s2 = $('#start');
+    if (s2) { s2.querySelector('.btn').textContent = 'تشغيل الكاميرا'; s2.querySelector('.muted').textContent = auto ? 'اضغط لتشغيل الكاميرا.' : (e && e.name === 'NotAllowedError' ? 'لم يُسمح باستخدام الكاميرا. اسمح بها من إعدادات المتصفح ثم حاول.' : 'تعذّر تشغيل الكاميرا. أغلق التطبيقات الأخرى التي تستخدمها وحاول.'); }
+  }
+}
+function stopCamera(keepUI) {
+  SC.run = false;
+  if (SC.stream) { SC.stream.getTracks().forEach(t => t.stop()); SC.stream = null; SC.track = null; }
+  if (SC.wake) { try { SC.wake.release(); } catch (e) {} SC.wake = null; }
+}
+async function keepAwake() { try { if ('wakeLock' in navigator) { SC.wake = await navigator.wakeLock.request('screen'); } } catch (e) {} }
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && SC.stream) keepAwake();
+  // عند الرجوع للتطبيق بعد إغلاق الشاشة: نعيد تشغيل الكاميرا إن توقفت
+  if (document.visibilityState === 'visible' && PARTY && $('#vid') && (!SC.track || SC.track.readyState === 'ended') && lsGet('gate_cam_ok')) startCamera(true);
+});
+async function flipCamera() {
+  try {
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    if (cams.length < 2) return toast('لا توجد كاميرا أخرى');
+    const cur = SC.track && SC.track.getSettings ? SC.track.getSettings().deviceId : lsGet('gate_cam');
+    const i = cams.findIndex(c => c.deviceId === cur), next = cams[(i + 1) % cams.length];
+    lsSet('gate_cam', next.deviceId); await startCamera(true);
+    toast(next.label ? 'الكاميرا: ' + next.label : 'تم تبديل الكاميرا');
+  } catch (e) { console.warn(e); }
+}
+async function toggleTorch() {
+  if (!SC.track) return;
+  try { SC.torch = !SC.torch; await SC.track.applyConstraints({ advanced: [{ torch: SC.torch }] }); $('#torchBtn').classList.toggle('on', SC.torch); } catch (e) { toast('الإضاءة غير مدعومة'); }
+}
+function loop() {
+  const v = $('#vid');
+  if (!SC.run || !v) return;
+  const next = () => { if (!SC.run) return; v.requestVideoFrameCallback ? v.requestVideoFrameCallback(loop) : requestAnimationFrame(loop); };
+  if (SC.busy || SC.paused || v.readyState < 2) { next(); return; }
+  SC.busy = true; SC.frame++;
+  decode(v).then(t => { SC.busy = false; if (t) onCode(t); }, () => { SC.busy = false; });
+  next();
+}
+async function decode(v) {
+  if (SC.native) {
+    try { const r = await SC.native.detect(v); if (r && r.length) return r[0].rawValue; }
+    catch (e) { console.warn('native', e); SC.native = false; prepZX(); }
+    if (!(SC.zx && SC.frame % 3 === 0)) return null; // ZXing احتياطاً كل ثالث إطار
+  }
+  if (!SC.zx) return null;
+  const vw = v.videoWidth, vh = v.videoHeight; if (!vw || !vh) return null;
+  // نقرأ مربع الوسط فقط مصغّراً: أسرع بكثير من الصورة كاملة
+  const side = Math.floor(Math.min(vw, vh) * .9), out = Math.min(side, 560);
+  if (!SC.cv) { SC.cv = document.createElement('canvas'); SC.g = SC.cv.getContext('2d', { willReadFrequently: true }); }
+  if (SC.cv.width !== out) { SC.cv.width = SC.cv.height = out; }
+  SC.g.drawImage(v, (vw - side) / 2, (vh - side) / 2, side, side, 0, 0, out, out);
+  const r = await ZXingWASM.readBarcodes(SC.g.getImageData(0, 0, out, out), SC.frame % 8 === 0 ? ZX_HARD : ZX_OPTS);
+  const ok = r && r.find(x => x.isValid !== false && x.text);
+  return ok ? ok.text : null;
+}
+
+/* ═════════ معالجة الرمز ═════════ */
+let LAST = { k: '', at: 0 }, UNDO_T = 0;
+function onCode(text) {
+  const tid = MWT.parseQR(text), k = tid || text, now = Date.now();
+  // نفس الرمز أمام الكاميرا: لا نكرر النتيجة
+  if (LAST.k === k && now - LAST.at < 3500) return;
+  LAST = { k, at: now };
+  if (!tid) { beep('warn'); flash('warn'); return showRes('warn', '!', 'هذا الرمز ليس بطاقة دخول للحفل', null); }
+  handle(tid, 'scan');
+}
+async function handle(tid, src) {
+  const p = IDX.get(tid);
+  if (!p && !READY) { LAST = { k: '', at: 0 }; return showRes('warn', '…', 'القائمة لم تكتمل بعد', null, 'انتظر ثانية ثم امسح من جديد'); }
+  if (!p) {
+    beep('bad'); flash('bad');
+    showRes('bad', '✕', 'البطاقة غير موجودة في هذه الحفلة', null, navigator.onLine ? 'جارٍ التحقق...' : 'بدون اتصال — تعذّر التحقق من الحفلات الأخرى');
+    if (navigator.onLine) remoteLookup(tid);
+    return;
+  }
+  const c = CHK.get(tid);
+  if (c) { beep('bad'); flash('bad'); return showRes('bad', '✕', 'دخل مسبقاً', p, `الساعة ${fmtClock(c.atMs)}${c.by ? ' — ' + c.by : ''}`); }
+  checkIn(p, src);
+  beep('ok'); flash('ok');
+  showRes('ok', '✓', 'أهلاً وسهلاً', p, '', true);
+}
+function checkIn(p, src) {
+  const atMs = Date.now(), by = (ME.name || 'الإدارة') + (GATE_NAME ? ' • ' + GATE_NAME : '');
+  CHK.set(p.tid, { by, atMs, local: true, src });
+  const doc = { tid: p.tid, partyId: PARTY.id, kind: p.kind, name: p.name, schoolId: p.schoolId || '', ref: p.regId || '', at: firebase.firestore.FieldValue.serverTimestamp(), atMs, by: auth.currentUser.uid, byName: by, src, dev: DEV_ID };
+  PENDING++; updateBar();
+  fs.collection(P + 'checkins').doc(p.tid).set(doc)
+    .then(() => { PENDING--; const x = CHK.get(p.tid); if (x) delete x.local; updateBar(); })
+    .catch(e => { PENDING--; updateBar(); console.warn('checkin', e); if (e && e.code === 'permission-denied') toast('سُجّل دخول ' + p.name + ' من جهاز آخر'); });
+}
+async function undo(tid) {
+  const p = IDX.get(tid);
+  CHK.delete(tid); updateBar();
+  try { await fs.collection(P + 'checkins').doc(tid).delete(); } catch (e) { console.warn(e); }
+  toast('أُلغي دخول ' + (p ? p.name : ''));
+}
+async function remoteLookup(tid) {
+  try {
+    const [a, b] = await Promise.race([Promise.all([
+      fs.collection(P + 'regs').where('tks', 'array-contains', tid).limit(1).get({ source: 'server' }),
+      fs.collection(P + 'staff').where('tks', 'array-contains', tid).limit(1).get({ source: 'server' })]), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 6000))]);
+    if (LAST.k !== tid) return; // ظهرت نتيجة أحدث
+    let partyId = null, name = '';
+    if (!a.empty) { const r = a.docs[0].data(); partyId = r.partyId; const ps = MWT.persons(Object.assign({ id: a.docs[0].id }, r)); name = (ps.find(x => x.tid === tid) || {}).name || ''; }
+    else if (!b.empty) { const st = b.docs[0].data(); partyId = st.partyId; name = ((st.people || []).find(x => x.t === tid) || {}).name || ''; }
+    if (partyId === null) return showRes('bad', '✕', 'بطاقة ملغاة أو غير صالحة', null, 'رُبما أُعيد إصدارها. ابحث بالاسم.');
+    if (partyId === PARTY.id) return; // ستظهر في القائمة خلال ثوانٍ
+    const op = PARTIES.find(p => p.id === partyId);
+    beep('warn'); flash('warn');
+    showRes('warn', '!', 'هذه البطاقة لحفلة أخرى', { name, role: '' }, op ? `${op.name || 'حفلة'} — ${MWT.when(op)}` : 'بدون حفلة محددة');
+  } catch (e) { console.warn(e); }
+}
+function tagsOf(p) {
+  const c = C(), t = [];
+  if (c.gSeat && CHAIRS[p.tid]) t.push(`<span class="tag seat">الكرسي ${AR(CHAIRS[p.tid])}</span>`);
+  if (c.gSchool && p.schoolId) t.push(`<span class="tag">${esc(schName(p.schoolId))}</span>`);
+  if (c.gPay && p.paid) t.push(`<span class="tag pay">${p.kind === 'e' ? 'مرافق ' : ''}برسم</span>`);
+  return t.join('');
+}
+function famLine(p) {
+  if (!p.regId) return '';
+  const fam = (FAM.get(p.regId) || []).filter(x => x.tid);
+  if (fam.length < 2) return '';
+  const n = fam.filter(x => CHK.has(x.tid)).length;
+  return `العائلة: دخل ${AR(n)} من ${AR(fam.length)}`;
+}
+function showRes(kind, ic, status, p, sub, canUndo) {
+  const r = $('#res'); if (!r) return;
+  clearTimeout(UNDO_T);
+  r.className = 'res ' + kind;
+  r.innerHTML = `<div class="h"><div class="ic" aria-hidden="true">${ic}</div><div class="st">${esc(status)}</div></div>
+    ${p ? `<div class="nm">${esc(p.name)}</div><div class="meta">${esc([p.role, p.of ? 'مع ' + p.of : ''].filter(Boolean).join(' — '))}${p.tid && famLine(p) ? ' • ' + famLine(p) : ''}</div>` : ''}
+    ${sub ? `<div class="meta">${esc(sub)}</div>` : ''}
+    ${p && p.tid ? `<div class="tags">${tagsOf(p)}</div>` : ''}
+    ${p && p.tid ? `<div class="acts">${p.regId && (FAM.get(p.regId) || []).length > 1 ? `<button id="rFam">العائلة</button>` : ''}${canUndo ? `<button id="rUndo">تراجع</button>` : ''}</div>` : ''}`;
+  const f = $('#rFam'); if (f) f.onclick = () => openPerson(p.tid);
+  const u = $('#rUndo'); if (u) { u.onclick = () => { undo(p.tid); showRes('', '↺', 'أُلغي الدخول', p); }; UNDO_T = setTimeout(() => { const x = $('#rUndo'); if (x) x.remove(); }, 12000); }
+  updateBar();
+}
+
+/* ═════════ البحث اليدوي: الاسم والكنية، أو الكنية فقط، أو الجوال، أو رمز البطاقة ═════════ */
+function closeSheet() { const s = $('.sheet'); if (s) s.remove(); SC.paused = false; }
+function openSearch(q0) {
+  SC.paused = true;
+  closeSheet(); SC.paused = true;
+  const sh = document.createElement('div'); sh.className = 'sheet';
+  sh.innerHTML = `<div class="sh"><button class="ib" id="sx" aria-label="رجوع">→</button><input class="inp" id="sq" placeholder="الاسم والكنية، أو الكنية فقط" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" value="${esc(q0 || '')}"></div><div class="sb" id="sr"></div>`;
+  document.body.appendChild(sh);
+  const run = () => {
+    const q = $('#sq').value.trim(), qd = toEn(q).replace(/\D/g, '').replace(/^0/, ''), tid = MWT.parseQR(q);
+    let res = [];
+    if (tid && IDX.has(tid)) res = [IDX.get(tid)];
+    else if (q.length >= 2) {
+      IDX.forEach(p => { if (MWT.nameMatch(q, p.name) || (qd.length >= 4 && String(p.mobile || '').indexOf(qd) >= 0) || (p.of && MWT.nameMatch(q, p.of) && p.kind !== 's')) res.push(p); });
+      res.sort((a, b) => (CHK.has(a.tid) - CHK.has(b.tid)) || a.name.localeCompare(b.name, 'ar'));
+    }
+    $('#sr').innerHTML = !q ? `<div class="empty">اكتب الاسم والكنية، أو الكنية وحدها.<br>يمكن البحث برقم الجوال أو برمز البطاقة أيضاً.</div>`
+      : !res.length ? `<div class="empty">لا نتائج لـ «${esc(q)}» في هذه الحفلة.</div>`
+      : res.slice(0, 60).map(p => { const c = CHK.get(p.tid); return `<button class="row" data-t="${p.tid}"><div class="m"><b>${esc(p.name)}</b><div class="s">${esc([p.role, p.of ? 'مع ' + p.of : '', schName(p.schoolId)].filter(Boolean).join(' — '))}</div></div>${c ? `<span class="in">دخل ${fmtClock(c.atMs)}</span>` : ''}</button>`; }).join('') + (res.length > 60 ? `<div class="empty">${AR(res.length - 60)} نتيجة أخرى — اكتب الاسم أدق.</div>` : '');
+    document.querySelectorAll('#sr [data-t]').forEach(b => b.onclick = () => openPerson(b.dataset.t, $('#sq').value));
+  };
+  $('#sq').oninput = run; $('#sx').onclick = closeSheet;
+  run(); setTimeout(() => $('#sq').focus(), 50);
+}
+function openPerson(tid, backQ) {
+  const p = IDX.get(tid); if (!p) return;
+  closeSheet(); SC.paused = true;
+  const fam = p.regId ? (FAM.get(p.regId) || []) : [p];
+  const sh = document.createElement('div'); sh.className = 'sheet';
+  const draw = () => {
+    const left = fam.filter(x => x.tid && !CHK.has(x.tid));
+    sh.innerHTML = `<div class="sh"><button class="ib" id="px" aria-label="رجوع">→</button><h2>${p.regId ? 'عائلة الطالبة ' + esc(p.of || p.name) : esc(p.name)}</h2></div>
+      <div class="sb">${fam.map(x => { const c = x.tid && CHK.get(x.tid); return `<div class="row"><div class="m"><b>${esc(x.name)}</b><div class="s">${esc(x.role)}${x.tid ? '' : ' — بدون بطاقة'}</div><div class="tags" style="margin-top:4px">${x.tid ? tagsOf(x) : ''}</div></div>
+        ${!x.tid ? '' : c ? `<div style="text-align:left"><div class="in">دخل ${fmtClock(c.atMs)}</div><button class="undo" data-u="${x.tid}">إلغاء الدخول</button></div>` : `<button class="go" data-g="${x.tid}">دخول</button>`}</div>`; }).join('')}
+        ${left.length > 1 ? `<button class="btn" id="allIn" style="background:var(--ok);color:#fff">دخول الجميع (${AR(left.length)})</button>` : ''}
+        <button class="btn ghost" id="pBack">${backQ != null ? 'رجوع للبحث' : 'رجوع للمسح'}</button></div>`;
+    sh.querySelector('#px').onclick = sh.querySelector('#pBack').onclick = () => backQ != null ? openSearch(backQ) : closeSheet();
+    sh.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { const x = IDX.get(b.dataset.g); if (!x || CHK.has(x.tid)) return; checkIn(x, 'manual'); beep('ok'); draw(); showRes('ok', '✓', 'أهلاً وسهلاً', x, 'دخول يدوي', true); });
+    sh.querySelectorAll('[data-u]').forEach(b => b.onclick = () => { if (confirm('إلغاء دخول ' + (IDX.get(b.dataset.u) || {}).name + '؟')) { undo(b.dataset.u); draw(); } });
+    const a = sh.querySelector('#allIn'); if (a) a.onclick = () => { left.forEach(x => checkIn(x, 'manual')); beep('ok'); draw(); toast(`دخل ${AR(left.length)} أشخاص`); };
+  };
+  document.body.appendChild(sh); draw();
+}
+function openMenu() {
+  closeSheet(); SC.paused = true;
+  const [n, t] = counts(), kinds = { s: 0, m: 0, e: 0, k: 0 }, ins = { s: 0, m: 0, e: 0, k: 0 };
+  IDX.forEach((p, k) => { kinds[p.kind]++; if (CHK.has(k)) ins[p.kind]++; });
+  const sh = document.createElement('div'); sh.className = 'sheet menu';
+  sh.innerHTML = `<div class="sh"><button class="ib" id="mx" aria-label="رجوع">→</button><h2>${esc(PARTY.name || 'الحفلة')}</h2></div><div class="sb">
+    <div class="row" style="cursor:default"><div class="m"><b>دخل ${AR(n)} من ${AR(t)}</b><div class="s">الطالبات ${AR(ins.s)}/${AR(kinds.s)} • الأمهات ${AR(ins.m)}/${AR(kinds.m)} • المرافقون ${AR(ins.e)}/${AR(kinds.e)} • الكادر ${AR(ins.k)}/${AR(kinds.k)}</div>${NO_TID ? `<div class="s" style="color:#ffd98a">${AR(NO_TID)} شخص بدون رمز — أصدِر الرموز من لوحة التحكم</div>` : ''}${PENDING ? `<div class="s" style="color:#ffd98a">${AR(PENDING)} دخول بانتظار المزامنة (يُرسل وحده عند عودة الإنترنت)</div>` : ''}</div></div>
+    <button class="row" id="mParty"><div class="m"><b>تغيير الحفلة أو اسم الجهاز</b><div class="s">${esc(GATE_NAME || 'بدون اسم')}</div></div></button>
+    <button class="row" id="mCam"><div class="m"><b>إعادة تشغيل الكاميرا</b><div class="s">إذا توقفت الصورة أو كانت ضبابية جرّب «تبديل الكاميرا» ⟳</div></div></button>
+    <button class="row" id="mOut"><div class="m"><b>خروج</b><div class="s">${esc(ME.name || '')}</div></div></button>
+    <p class="muted" style="font-size:13px;margin-top:16px">القائمة محفوظة على هذا الجهاز: إذا انقطع الإنترنت يستمر المسح، ويُرسل الدخول وحده عند عودته. افتح الصفحة مرة واحدة بالإنترنت قبل الحفلة.</p></div>`;
+  document.body.appendChild(sh);
+  $('#mx').onclick = closeSheet;
+  $('#mParty').onclick = () => { closeSheet(); pUnsubs.forEach(u => u()); pUnsubs = []; PARTY = null; renderPick(); };
+  $('#mCam').onclick = () => { closeSheet(); startCamera(); };
+  $('#mOut').onclick = () => { closeSheet(); auth.signOut(); };
+}
+
+/* ═════════ التشغيل ═════════ */
+async function boot() {
+  try {
+    await loadFirebase();
+    APP = firebase.apps.find(a => a.name === 'sev-gate') || firebase.initializeApp(FIREBASE_CONFIG, 'sev-gate');
+    fs = APP.firestore(); auth = APP.auth();
+    try { fs.settings({ experimentalAutoDetectLongPolling: true, merge: true }); } catch (e) {}
+    // حفظ البيانات على الجهاز: المسح يعمل بدون إنترنت، والدخول يُرسل عند عودته
+    try { await fs.enablePersistence({ synchronizeTabs: true }); } catch (e) { console.warn('persistence', e && e.code); }
+    try { await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); } catch (e) {}
+    auth.onAuthStateChanged(async u => {
+      unsubs.forEach(x => x()); unsubs = []; pUnsubs.forEach(x => x()); pUnsubs = []; PARTY = null;
+      if (!u) { ME = null; const m = LOGIN_MSG; LOGIN_MSG = ''; return renderLogin(m); }
+      if (u.email === ADMIN_EMAIL) ME = { admin: true, name: 'الإدارة' };
+      else {
+        try {
+          const d = await fs.collection(P + 'users').doc(u.uid).get();
+          const x = d.exists ? d.data() : null;
+          if (!x || x.active === false || (x.perms || []).indexOf('gate') < 0) { LOGIN_MSG = !x ? 'لا توجد صلاحية لهذا الحساب.' : x.active === false ? 'هذا الحساب موقوف.' : 'هذا الحساب ليس له صلاحية «بوابة الدخول».'; return auth.signOut(); }
+          ME = Object.assign({ uid: u.uid }, x);
+        } catch (e) { console.error(e); LOGIN_MSG = 'تعذّر التحقق من الصلاحيات.'; return auth.signOut(); }
+      }
+      $('#app').innerHTML = '<div class="loading">جارٍ تحميل الحفلات...</div>';
+      listenBase();
+      // أول تحميل للحفلات ثم اختيار آخر حفلة تلقائياً
+      const ps = await fs.collection(P + 'parties').get().catch(() => null);
+      if (ps) PARTIES = ps.docs.map(d => Object.assign({ id: d.id }, d.data())).sort((a, b) => ((a.date || '') + (a.time || '')).localeCompare((b.date || '') + (b.time || '')));
+      const last = lsGet('gate_party'), lp = PARTIES.find(p => p.id === last);
+      if (lp && lsGet('gate_resume') !== false) openParty(lp); else renderPick();
+    });
+  } catch (e) {
+    console.error(e);
+    $('#app').innerHTML = '<div class="page"><div class="loading">تعذّر التحميل. تحقق من الإنترنت.<br><br><button class="btn" onclick="location.reload()">إعادة المحاولة</button></div></div>';
+  }
+}
+boot();
+prepZX(); // تحميل القارئ مبكراً بالتوازي
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+</script>
+</body>
+</html>

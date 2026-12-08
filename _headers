@@ -1,0 +1,17 @@
+# Netlify: الصور تُحفظ في ذاكرة المتصفح أسبوعاً، والصفحات تُحدَّث دائماً
+/*.webp
+  Cache-Control: public, max-age=604800
+/*.png
+  Cache-Control: public, max-age=604800
+/*.jpg
+  Cache-Control: public, max-age=604800
+/*.html
+  Cache-Control: public, max-age=0, must-revalidate
+/sw.js
+  Cache-Control: no-cache
+/tickets.js
+  Cache-Control: public, max-age=0, must-revalidate
+/vendor/*
+  Cache-Control: public, max-age=2592000
+/vendor/*.wasm
+  Content-Type: application/wasm

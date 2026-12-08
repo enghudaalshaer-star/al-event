@@ -167,6 +167,7 @@ button:focus-visible,.inp:focus-visible{outline:3px solid var(--e-blue);outline-
    بدون هوية = تصميم مواكب النجاح الأصلي أعلاه. الألوان تُضبط كمتغيرات من THM.apply ═══ */
 html.thm{--bad:#C64342;--bad-soft:#FBECEC}
 html.thm-wait #app .invite{visibility:hidden}
+html.thm-wait body{background:#fff}
 html.thm .invite{background:linear-gradient(180deg,var(--t-hd1) 0%,var(--t-hd2) 100%);border-color:var(--line)}
 html.thm-bar .invite{padding-top:26px}
 html.thm-bar .invite::before{content:"";position:absolute;inset:0 0 auto 0;height:5px;background:linear-gradient(90deg,var(--pri) 0 50%,var(--brand) 50% 100%)}
@@ -231,13 +232,22 @@ window.THM = (function () {
     var q = new URLSearchParams(location.search), tok = (q.get('s') || '').replace(/[^A-Za-z0-9]/g, '') || 'GENERAL';
     if (window.__THM !== undefined) { THM.apply(window.__THM); THM.save(tok, window.__THM); return; }
     var c = THM.load(tok);
-    if (c) THM.apply(c.t); else if (q.get('s')) document.documentElement.classList.add('thm-wait');
+    if (c) THM.apply(c.t); else document.documentElement.classList.add('thm-wait');
   } catch (e) {}
 })();
 </script>
 </head>
 <body>
-<div class="wrap" id="app"><div class="invite"><div class="mlogo" role="img" aria-label="مواكب النجاح"></div><h1>مواكب النجاح لعام 2026</h1></div><div class="loading" style="padding:30px 0">جارٍ التحميل...</div></div>
+<div class="wrap" id="app"><div class="invite"><div class="mlogo" role="img" aria-label="مواكب النجاح"></div><h1 id="ph1">مواكب النجاح لعام 2026</h1></div><div class="loading" style="padding:30px 0">جارٍ التحميل...</div></div>
+<script>
+/* عنوان الرابط الصحيح فوراً (لا يظهر عنوان مواكب النجاح على رابط بهوية أخرى): من Netlify، أو آخر عنوان محفوظ لهذا الرابط */
+(function () { try {
+  var tok = (new URLSearchParams(location.search).get('s') || '').replace(/[^A-Za-z0-9]/g, '') || 'GENERAL';
+  var t = window.__TTL; if (!t) { var c = JSON.parse(localStorage.getItem('mwttl_' + tok) || 'null'); t = c && c.t; }
+  if (t) { document.getElementById('ph1').textContent = t; document.title = t; }
+  var th = THM.cur(); if (th) document.querySelector('#app .mlogo').setAttribute('aria-label', th.ogTitle || th.name || t || '');
+} catch (e) {} })();
+</script>
 
 <script>
 (function () { try { new Function('async function a(){} const b = () => `x`; let c = {...{}};'); } catch (e) {
@@ -399,6 +409,12 @@ function liveRefresh() {
   }
   if (ED || CX) return; // التعديل والإلغاء: لا نعيد الرسم حتى لا يُمسح ما تكتبه
   if (AX) { const el = $('#axLeft'); if (el) el.innerHTML = axLeftHTML(); return; }
+  if (F && cfgSig() !== CFG_SIG) {
+    CFG_SIG = cfgSig(); readInputs();
+    if (BASE().momHide) F.mother = false;
+    const mx = maxExtras(F.mother !== false); if (F.extras.length > mx) { F.extras.length = mx; F.extraMobiles.length = Math.min(F.extraMobiles.length, mx); }
+    document.title = pageTitle(); const y = window.scrollY; render(); window.scrollTo(0, y); return;
+  }
   if (F) {
     const p = PARTIES.find(x => x.id === F.partyId);
     let warn = '';
@@ -486,7 +502,7 @@ const sumPr = p => p.s + p.m + p.x.reduce((a, b) => a + b, 0);
    SCH.form = {mode: 'reg' تسجيل في الحفل | 'form' نموذج مستقل بدون حفلات ومقاعد, intro, doneNote,
      base: {stuTitle, stuLabel, momHide, momTitle, momQ, exHide, exLabel, ph: {stu, mom, ex}},
      qs: [{id, label, type: text|long|number|phone|choice|multi|date, req, opts: [], hint, ui: 'btn'|'list'}]} */
-const FRM = () => (SCH && SCH.general && SCH.form && typeof SCH.form === 'object') ? SCH.form : {};
+const FRM = () => (SCH && (SCH.general || SCH.id === GEN_ID) && SCH.form && typeof SCH.form === 'object') ? SCH.form : {};
 const BASE = () => FORM_PAR() ? Object.assign({}, FRM().base || {}, { momHide: true, exHide: true, addEx: false }) : (FRM().base || {});
 const QS = () => (Array.isArray(FRM().qs) ? FRM().qs : []).filter(q => q && q.id && q.label);
 // نموذج مستقل مع «إظهار الحفلات» (form.parties): يعمل كتسجيل في الحفل بالاسم والأسئلة فقط (بدون الأم والمرافقين)
@@ -547,9 +563,13 @@ function mineHTML(mine, closed) {
   if (!mine.length) return '';
   return `<div class="card"><h2>تسجيلات من هذا الجهاز</h2>${mine.map(r => { const due = r.due != null ? r.due : (r.paid || 0) * pnum(S.fee, 500); return `<div class="mine"><div><div class="who">${esc(r.name)}</div><div class="s">${AR(r.seats)} مقعد${due ? ' • ' + money(due) : ''}</div></div><div class="acts">${!closed ? regActsHTML(r.id) : ''}${tkOn() ? `<a class="tkbtn" href="${esc(ticketLink(r.id))}">بطاقات الدخول</a>` : ''}</div></div>`; }).join('')}</div>`;
 }
+// بصمة إعدادات الرابط التي تغيّر شكل النموذج: عند تغيّرها من اللوحة يُعاد رسم النموذج فوراً
+let CFG_SIG = '';
+const cfgSig = () => JSON.stringify([FRM(), SCH && SCH.title, SCH && SCH.maxExtras, S.title, S.genTitle, S.maxExtras, S.addEx, S.note, S.place, S.price, SCH && SCH.price]);
 function render() {
   const app = $('#app');
   if (!SCH) return;
+  CFG_SIG = cfgSig();
   if (SKEY) return staffRender();
   if (FORM_ONLY()) return formOnlyRender();
   let body = '';
@@ -1799,6 +1819,7 @@ async function boot() {
     MYKEY = P + 'mine_' + (S.eventId || 'x') + '_' + TOKEN;
     await loadTheme(true);
     document.title = pageTitle();
+    lsSet('mwttl_' + TOKEN, { t: pageTitle(), at: Date.now() });
     if (SKEY) {
       document.title = 'الكادر والضيوف — ' + document.title;
       if (!savedPeople().length && isOpen() && !STAFF.closed && staffLim() > 0) SF = blankStaffForm();

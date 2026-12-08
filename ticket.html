@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>بطاقة الدخول — مواكب النجاح لعام 2026</title>
+<meta name="description" content="بطاقة الدخول إلى حفل مواكب النجاح لعام 2026">
+<meta name="theme-color" content="#E8A5A5">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ar_AR">
+<meta property="og:site_name" content="مواكب النجاح">
+<meta property="og:title" content="بطاقة الدخول — مواكب النجاح لعام 2026">
+<meta property="og:description" content="اعرضي رمز الدخول على باب القاعة">
+<meta property="og:image" content="https://event-tamayoz.netlify.app/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="icon-180.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preconnect" href="https://www.gstatic.com">
+<link rel="preconnect" href="https://firestore.googleapis.com">
+<link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js">
+<link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#FBF4F3;--bgc:#FBF4F3;--ink:#3A2326;--muted:#7A6264;--line:#EEDCDB;--rose:#E8A5A5;--rose-dk:#A8545A;
+  box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Readex Pro","Segoe UI",Tahoma,"Noto Sans Arabic",sans-serif;font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased}
+.wrap{max-width:460px;margin:0 auto;padding:18px 16px 40px}
+.head{text-align:center;padding:6px 8px 2px}
+.head img{width:92px;height:auto}
+.head h1{margin:6px 0 2px;font-size:20px;line-height:1.4}
+.head p{margin:0;color:var(--muted);font-size:13.5px}
+.tip{margin:14px auto 0;max-width:400px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px 14px;font-size:13.5px;color:var(--muted)}
+.msg{background:#fff;border:1px solid var(--line);border-radius:18px;padding:26px 20px;text-align:center;margin-top:16px}
+.msg b{display:block;font-size:18px;margin-bottom:6px;color:var(--ink)}
+.msg p{margin:0;color:var(--muted)}
+.btn{display:block;width:100%;max-width:400px;margin:14px auto 0;font:inherit;font-weight:600;border-radius:12px;padding:12px;border:1.5px solid var(--line);background:#fff;color:var(--ink);cursor:pointer}
+.off{margin-top:10px;text-align:center;font-size:12.5px;color:var(--muted)}
+.toast{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:999px;font-size:14px;z-index:99;max-width:90vw;text-align:center}
+.loading{text-align:center;color:var(--muted);padding:60px 0}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><div class="loading">جارٍ فتح البطاقة...</div></div>
+<script src="tickets.js"></script>
+<script>
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyBUMQnbWFBuKyWbhUY-GkN90hUds-1JIsg",
+  authDomain: "hudaalshaer.firebaseapp.com",
+  projectId: "hudaalshaer",
+  storageBucket: "hudaalshaer.firebasestorage.app",
+  messagingSenderId: "30908984426",
+  appId: "1:30908984426:web:d2af2fe0c8fa052ed1ae13"
+};
+const DEV = /(^|[-.])dev([-.]|$)|--|^localhost$|^127\.0\.0\.1$/.test(location.hostname);
+const P = DEV ? 'sevdev_' : 'sev_';
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const AR = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
+function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2600); }
+const qs = new URLSearchParams(location.search);
+const RID = (qs.get('r') || '').replace(/[^A-Za-z0-9]/g, ''), ONLY = (qs.get('p') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const CK = P + 'tk_' + RID;
+const lsGet = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+const linkOf = p => new URL('ticket.html?r=' + RID + '&p=' + p.tid, location.href).href;
+
+function loadScript(src, ms) {
+  return new Promise((res, rej) => {
+    const s = document.createElement('script'); let done = false;
+    const t = setTimeout(() => { if (!done) { done = true; s.remove(); rej(new Error('timeout')); } }, ms || 15000);
+    s.src = src; s.async = false;
+    s.onload = () => { if (!done) { done = true; clearTimeout(t); res(); } };
+    s.onerror = () => { if (!done) { done = true; clearTimeout(t); s.remove(); rej(new Error('load')); } };
+    document.head.appendChild(s);
+  });
+}
+const FB_V = '10.12.2', FB_CDNS = ['https://www.gstatic.com/firebasejs/' + FB_V + '/', 'https://cdn.jsdelivr.net/npm/firebase@' + FB_V + '/'];
+async function loadFirebase() {
+  let last;
+  for (const base of FB_CDNS) {
+    try { const need = ['app', 'firestore'].filter(m => !(window.firebase && (m === 'app' ? firebase.initializeApp : firebase[m]))); await Promise.all(need.map(m => loadScript(base + 'firebase-' + m + '-compat.js'))); return; }
+    catch (e) { last = e; }
+  }
+  throw last;
+}
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+
+function msg(title, text) { $('#app').innerHTML = headHTML() + `<div class="msg"><b>${esc(title)}</b><p>${esc(text)}</p></div>`; }
+function headHTML(D) {
+  const title = (D && D.S && D.S.title) || 'مواكب النجاح لعام 2026';
+  return `<div class="head"><img src="logo.webp" alt="مواكب النجاح" width="92" height="87"><h1>${esc(title)}</h1>${D && D.reg && !ONLY ? `<p>بطاقات الدخول — تسجيل الطالبة ${esc(D.reg.studentName)}</p>` : ''}</div>`;
+}
+// D = {S, reg, party, schoolName, chairs, at}
+function show(D, offline) {
+  const c = MWT.cfg(D.S);
+  if (!c.on) return msg('البطاقات غير متاحة بعد', 'سيصلكِ رابط البطاقة عند تفعيلها.');
+  let list = MWT.persons(D.reg, 1);
+  if (ONLY) {
+    list = list.filter(p => p.tid === ONLY);
+    if (!list.length) return msg('هذه البطاقة لم تعد صالحة', 'رُبما تغيّرت البطاقة أو حُذف صاحبها. اطلبي الرابط الجديد من صاحبة التسجيل.');
+  }
+  $('#app').innerHTML = headHTML(D)
+    + (list.length > 1 ? `<div class="tip">لكل شخص بطاقته الخاصة (${AR(list.length)} بطاقات). أرسلي لكل شخص بطاقته، أو احفظي الصور في جوالك.</div>` : '')
+    + '<div id="cards"></div>'
+    + (offline ? `<div class="off">بدون اتصال — هذه آخر نسخة محفوظة على الجهاز.</div>` : '');
+  MWT.mount($('#cards'), { persons: list, ctx: { S: D.S, party: D.party, schoolName: D.schoolName, chairs: D.chairs, logo: 'logo.webp' }, linkOf, toast });
+  if (!offline) document.querySelectorAll('.mwt-card').forEach(e => e.classList.add('mwt-new'));
+}
+
+async function boot() {
+  if (!/^[A-Za-z0-9]{10,40}$/.test(RID)) return msg('الرابط غير صحيح', 'افتحي الرابط الذي وصلكِ كما هو.');
+  const cached = lsGet(CK);
+  if (cached) show(cached, !navigator.onLine);
+  // البطاقة المحفوظة على الجهاز منذ أقل من ٥ دقائق تكفي (فتح البطاقة مرات متتالية لا يقرأ من القاعدة كل مرة)
+  if (cached && cached.at && Date.now() - cached.at < 5 * 60 * 1000) return;
+  try {
+    await loadFirebase();
+    if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+    const fs = firebase.firestore();
+    try { fs.settings({ experimentalAutoDetectLongPolling: true, merge: true }); } catch (e) {}
+    // التوفير: وثيقة حفلة هذا التسجيل فقط (بدل قراءة كل الحفلات مع كل فتح للبطاقة)
+    const rdP = fs.collection(P + 'pass').doc(RID).get();
+    const pdP = rdP.then(d => d.exists && d.data().partyId ? fs.collection(P + 'parties').doc(d.data().partyId).get() : null);
+    const [st, rd, pdoc] = await withTimeout(Promise.all([fs.collection(P + 'settings').doc('app').get(), rdP, pdP]), 20000);
+    if (!rd.exists) { try { localStorage.removeItem(CK); } catch (e) {} return msg('التسجيل غير موجود', 'هذا التسجيل حُذف أو تغيّر. تواصلي مع الجهة المنظّمة.'); }
+    const S0 = st.exists ? st.data() : {}, S = { title: S0.title || '', place: S0.place || '', tk: S0.tk || {} };
+    const reg = Object.assign({ id: rd.id }, rd.data());
+    const party = pdoc && pdoc.exists ? Object.assign({ id: pdoc.id }, pdoc.data()) : null;
+    const c = MWT.cfg(S);
+    let schoolName = '', chairs = null;
+    const extra = [];
+    if (c.fSchool && reg.schoolId) extra.push(fs.collection(P + 'schools').doc(reg.schoolId).get().then(d => { schoolName = d.exists ? (d.data().name || '') : ''; }).catch(() => {}));
+    if (c.fSeat) extra.push(fs.collection(P + 'settings').doc('chairs').get().then(d => { const m = d.exists ? (d.data().map || {}) : {}; chairs = {}; MWT.persons(reg).forEach(p => { if (m[p.tid]) chairs[p.tid] = m[p.tid]; }); }).catch(() => {}));
+    await Promise.all(extra);
+    const keep = { studentName: reg.studentName, mother: reg.mother, motherName: reg.motherName, extras: reg.extras, schoolId: reg.schoolId, partyId: reg.partyId, tk: reg.tk, id: reg.id };
+    const D = { S, reg: keep, party: party && { id: party.id, name: party.name, date: party.date, time: party.time, timeEnd: party.timeEnd }, schoolName, chairs, at: Date.now() };
+    const changed = !cached || JSON.stringify(Object.assign({}, cached, { at: 0 })) !== JSON.stringify(Object.assign({}, D, { at: 0 }));
+    lsSet(CK, D);
+    if (changed || !navigator.onLine) show(D, false);
+  } catch (e) {
+    console.error(e);
+    if (!cached) msg('تعذّر فتح البطاقة', 'تأكدي من الاتصال بالإنترنت ثم أعيدي فتح الرابط.');
+  }
+}
+boot();
+// يحفظ الصفحة على الجهاز لتفتح لاحقاً حتى بدون إنترنت
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+</script>
+</body>
+</html>

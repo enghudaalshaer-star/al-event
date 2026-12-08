@@ -1,0 +1,1272 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // مسابقة صفات النبي ﷺ — مفتوحة بدون انتهاء
+    match /games/{document=**} {
+      allow read, write: if true;
+    }
+    // اختبار العقيدة — القضاء والقدر (الدرجة من ٥٠)
+    match /aqeedah3_answers/{document=**} {
+      allow read, write: if true;
+    }
+    // مسابقة السيرة النبوية — استبيان فردي (٢٥ سؤالاً)
+    match /seerah_answers/{document=**} {
+      allow read, write: if true;
+    }
+    // إعدادات الاختبارات وقائمة الطالبات
+    match /settings/{document=**} {
+      allow read, write: if true;
+    }
+
+    // ───────── مقياس الزبد النفسي ─────────
+    match /zabad_answers/{document=**} {
+      allow read, write: if true;
+    }
+    match /zabad_questions/{document=**} {
+      allow read, write: if true;
+    }
+    match /zabad_names/{document=**} {
+      allow read, write: if true;
+    }
+    match /zabad_log/{document=**} {
+      allow read, write: if true;
+    }
+
+    // ───────── تفقّد الطالبات (جديد) ─────────
+    // كل وثيقة = أسبوع، معرّفها تاريخ يوم السبت مثل 2026-09-19
+    // قائمة الأسماء محفوظة في settings/tafaqqud_roster
+    match /tafaqqud_weeks/{document=**} {
+      allow read, write: if true;
+    }
+
+    // ───────── تقييم دروس نجوم (نجومية 1 + الأصفر) ─────────
+    // وثيقة لكل مشرفة: rama / munira / rajaa
+    // + areej / buthaina (يُدخل تقييمهما الأدمن من صفحة التقرير)
+    match /nujoom_evals/{supId} {
+      allow read: if true;
+      allow create, update: if supId in ['rama', 'munira', 'rajaa', 'areej', 'buthaina']
+                            && request.resource.data.keys().hasOnly(['scores', 'updatedAt']);
+      allow delete: if supId in ['rama', 'munira', 'rajaa', 'areej', 'buthaina'];
+    }
+
+    // ───────── متابعة البرنامج التطوعي (حركة أنشطة المدارس) ─────────
+    // كل المجموعات تبدأ بـ tv_
+    // الإدارة: admin@tv-schools.app — كل شيء
+    // الحسابات الفرعية: لها وثيقة في tv_staff/{uid} (تنشئها الإدارة فقط) — قراءة التقارير فقط
+    // نماذج المتطوعات والمشرفات: دخول مجهول — تقرأ القوائم من tv_public/lists، وترسل وتعدّل سجلاتها هي فقط خلال ٢٤ ساعة (+ساعتان سماح)
+    //   وكل وثيقة تُكتب بطلب مستقل (لا batch)، فقراءات القواعد لكل طلب ≤ ٣
+    // شروط النماذج (إنشاء وتعديل): نسخة الصفحة ليست أقدم من tv_settings/app.appVersion،
+    //   والمدرسة من مدارس المشرفة، ووقت التقييم صحيح (الخروج بعد الدخول، ≤ ١٠ ساعات)
+    // استثناء: «إنهاء الزيارة» مسموح للمشرفة في أي وقت، بتغيير حقول الإنهاء فقط
+    function tvAdmin() {
+      return request.auth != null
+        && request.auth.token.email == 'admin@tv-schools.app';
+    }
+    function tvStaff() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/tv_staff/$(request.auth.uid));
+    }
+    function tvOwnRead() {
+      return tvAdmin() || tvStaff()
+        || (request.auth != null && resource.data.ownerUid == request.auth.uid);
+    }
+    function tvBase(d) {
+      return d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.supervisorId is string;
+    }
+    // النسخة: كل ما ترسله النماذج يحمل appVer، ويُرفض إذا كان أقدم من نسخة لوحة التحكم
+    function tvVerOk(d) {
+      let st = /databases/$(database)/documents/tv_settings/app;
+      return d.appVer is string
+        && (!exists(st) || d.appVer >= get(st).data.get('appVersion', ''));
+    }
+    function tvOwnCreate() {
+      let d = request.resource.data;
+      return request.auth != null
+        && d.ownerUid == request.auth.uid
+        && d.serverAt == request.time
+        && tvBase(d)
+        && tvVerOk(d);
+    }
+    function tvOwnUpdate() {
+      let d = request.resource.data;
+      return request.auth != null
+        && resource.data.ownerUid == request.auth.uid
+        && d.ownerUid == resource.data.ownerUid
+        && d.serverAt == resource.data.serverAt
+        && request.time < resource.data.serverAt + duration.value(26, 'h')
+        && tvBase(d)
+        && tvVerOk(d);
+    }
+    // المدرسة ضمن مدارس المشرفة (schoolIds، أو schoolId القديم)
+    function tvSupOwns(d) {
+      let sp = get(/databases/$(database)/documents/tv_supervisors/$(d.supervisorId)).data;
+      return d.schoolId is string && d.schoolId != ''
+        && (d.schoolId in sp.get('schoolIds', []) || sp.get('schoolId', '') == d.schoolId);
+    }
+    // عند التعديل: يُفحص الربط فقط إذا تغيّرت المدرسة أو المشرفة
+    function tvSupOwnsOnUpdate(d) {
+      return (d.get('schoolId', '') == resource.data.get('schoolId', '')
+              && d.supervisorId == resource.data.supervisorId)
+        || tvSupOwns(d);
+    }
+    // الوقت بصيغة HH:MM، والخروج بعد الدخول، والمدة ١٠ ساعات أو أقل
+    function tvMin(t) {
+      return int(t.split(':')[0]) * 60 + int(t.split(':')[1]);
+    }
+    function tvTimeOk(d) {
+      return d.timeIn is string && d.timeOut is string
+        && d.timeIn.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && d.timeOut.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && tvMin(d.timeOut) > tvMin(d.timeIn)
+        && tvMin(d.timeOut) - tvMin(d.timeIn) <= 600;
+    }
+    // عند التعديل: يُفحص الوقت فقط إذا تغيّر (حتى لا يتعطل تعديل الزيارة بسبب تقييم قديم)
+    function tvTimeOkOnUpdate(d) {
+      return (d.get('timeIn', '') == resource.data.get('timeIn', '')
+              && d.get('timeOut', '') == resource.data.get('timeOut', ''))
+        || tvTimeOk(d);
+    }
+    // إنهاء الزيارة: صاحبة الزيارة تسجّل الإنهاء في أي وقت (حتى بعد مهلة الـ٢٦ ساعة)
+    //   بشرط ألا يتغير إلا حقول الإنهاء، ووقت أول إنهاء endSrvAt هو وقت الخادم ولا يتغير بعدها
+    function tvVisitEndOnly() {
+      let d = request.resource.data;
+      return request.auth != null
+        && resource.data.ownerUid == request.auth.uid
+        && d.diff(resource.data).affectedKeys()
+             .hasOnly(['endedAt', 'lastEndedAt', 'endCount', 'endSrvAt', 'appVer'])
+        && ((resource.data.get('endSrvAt', null) == null && d.get('endSrvAt', null) == request.time)
+            || (resource.data.get('endSrvAt', null) != null
+                && d.get('endSrvAt', null) == resource.data.get('endSrvAt', null)))
+        && d.get('endCount', 0) is int
+        && tvVerOk(d);
+    }
+    // التعديل العادي للزيارة لا يغيّر وقت أول إنهاء
+    function tvEndKept(d) {
+      return d.get('endSrvAt', null) == resource.data.get('endSrvAt', null);
+    }
+    // القوائم والإعدادات (بدون بيانات شخصية): قراءة للجميع، والكتابة للإدارة
+    match /{tvCol}/{docId} {
+      allow read: if tvCol in ['tv_schools', 'tv_periods', 'tv_grades',
+                               'tv_roles', 'tv_criteria', 'tv_negatives', 'tv_positives',
+                               'tv_schoolPositives', 'tv_schoolNegatives', 'tv_settings'];
+      allow write: if tvAdmin()
+                   && tvCol in ['tv_schools', 'tv_periods', 'tv_grades',
+                                'tv_roles', 'tv_criteria', 'tv_negatives', 'tv_positives',
+                                'tv_schoolPositives', 'tv_schoolNegatives', 'tv_settings'];
+    }
+    // وثيقة القوائم الموحدة tv_public/lists: تقرأها النماذج بقراءة واحدة (بدون الجوال والملاحظات)
+    // تبنيها لوحة التحكم تلقائياً
+    match /tv_public/{docId} {
+      allow read: if true;
+      allow write: if tvAdmin() && docId == 'lists';
+    }
+    // المتطوعات والمشرفات (فيها أرقام الجوال): للإدارة والحسابات الفرعية فقط
+    // احتياط: قبل أن تُنشأ الوثيقة الموحدة أول مرة تبقى مقروءة للنماذج حتى لا يتعطل شيء
+    function tvPublicReady() {
+      return exists(/databases/$(database)/documents/tv_public/lists);
+    }
+    match /tv_volunteers/{docId} {
+      allow read: if tvAdmin() || tvStaff() || !tvPublicReady();
+      allow write: if tvAdmin();
+    }
+    match /tv_supervisors/{docId} {
+      allow read: if tvAdmin() || tvStaff() || !tvPublicReady();
+      allow write: if tvAdmin();
+    }
+    // تقارير المتطوعات
+    match /tv_volReports/{id} {
+      allow read: if tvOwnRead();
+      allow create: if tvAdmin() || (tvOwnCreate()
+                    && request.resource.data.volunteerId is string
+                    && request.resource.data.sessions is list
+                    && tvSupOwns(request.resource.data));
+      allow update: if tvAdmin() || (tvOwnUpdate()
+                    && request.resource.data.volunteerId is string
+                    && request.resource.data.sessions is list
+                    && tvSupOwnsOnUpdate(request.resource.data));
+      allow delete: if tvAdmin();
+    }
+    // تقييمات المشرفات
+    match /tv_supEvals/{id} {
+      allow read: if tvOwnRead();
+      allow create: if tvAdmin() || (tvOwnCreate()
+                    && request.resource.data.volunteerId is string
+                    && request.resource.data.answers is map
+                    && tvTimeOk(request.resource.data)
+                    && tvSupOwns(request.resource.data));
+      allow update: if tvAdmin() || (tvOwnUpdate()
+                    && request.resource.data.volunteerId is string
+                    && request.resource.data.answers is map
+                    && tvTimeOkOnUpdate(request.resource.data)
+                    && tvSupOwnsOnUpdate(request.resource.data));
+      allow delete: if tvAdmin();
+    }
+    // زيارات المشرفات للمدارس
+    match /tv_schoolVisits/{id} {
+      allow read: if tvOwnRead();
+      allow create: if tvAdmin() || (tvOwnCreate()
+                    && tvSupOwns(request.resource.data));
+      allow update: if tvAdmin() || tvVisitEndOnly() || (tvOwnUpdate()
+                    && tvEndKept(request.resource.data)
+                    && tvSupOwnsOnUpdate(request.resource.data));
+      allow delete: if tvAdmin();
+    }
+    // مجموعات النظام: الإدارة فقط
+    match /tv_secrets/{id} {
+      allow read, write: if tvAdmin();
+    }
+    match /tv_trash/{id} {
+      allow read, write: if tvAdmin();
+    }
+    match /tv_auditLog/{id} {
+      allow read, write: if tvAdmin();
+    }
+    match /tv_staff/{uid} {
+      allow read: if tvAdmin() || (request.auth != null && request.auth.uid == uid);
+      allow write: if tvAdmin();
+    }
+
+    // ───────── ايفينت ملتقى زادي (أفكار الاحتفال) ─────────
+    // zadi_event_submissions : وثيقة لكل مشرفة
+    // الحقول: supervisor, phone (سوري 09xxxxxxxx), ideas [{name, link (اختياري)}], createdAt
+    // الإرسال مقيّد بالتحقق من البيانات، والقراءة والحذف للوحة التحكم
+    function zadiValid() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['supervisor', 'phone', 'ideas', 'createdAt'])
+        && d.keys().hasAll(['supervisor', 'phone', 'ideas', 'createdAt'])
+        && d.supervisor is string && d.supervisor.size() >= 2 && d.supervisor.size() <= 120
+        && d.phone is string && d.phone.matches('^09[0-9]{8}$')
+        && d.ideas is list && d.ideas.size() >= 1 && d.ideas.size() <= 30
+        && d.ideas[0].name is string && d.ideas[0].name.size() >= 1 && d.ideas[0].name.size() <= 200
+        && d.ideas[0].link is string && (d.ideas[0].link == '' || d.ideas[0].link.matches('^https?://.+'))
+        && d.createdAt == request.time;
+    }
+    match /zadi_event_submissions/{id} {
+      allow create: if zadiValid();
+      allow read, delete: if true;
+      allow update: if false;
+    }
+    // zadi_event_settings/form : نصوص النموذج (العنوان والأسئلة) — تُعدَّل من لوحة التحكم
+    match /zadi_event_settings/{docId} {
+      allow read: if true;
+      allow write: if docId == 'form';
+    }
+
+    // ───────── جلسة مناقشة كتاب زادي (التسجيل الأسبوعي) ─────────
+    // zadi_session_responses : معرّف الوثيقة = كود الموظفة (رد واحد لكل موظفة، والإرسال الجديد يحدّثه)
+    // zadi_session_settings/form : نصوص النموذج + تفاصيل الجلسة + فتح/إغلاق التسجيل
+    // zadi_session_settings/roster : قائمة الموظفات (الكود والاسم) — تُحدَّث من لوحة التحكم
+    function zadiSessionValid(id) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['code', 'name', 'attend', 'createdAt'])
+        && d.keys().hasAll(['code', 'name', 'attend', 'createdAt'])
+        && d.code is int && string(d.code) == id
+        && d.name is string && d.name.size() >= 3 && d.name.size() <= 120
+        && d.attend in ['نعم', 'لا']
+        && d.createdAt == request.time;
+    }
+    match /zadi_session_responses/{id} {
+      allow create, update: if zadiSessionValid(id);
+      allow read, delete: if true;
+    }
+    match /zadi_session_settings/{docId} {
+      allow read: if true;
+      allow write: if docId in ['form', 'roster'];
+    }
+
+    // ───────── نبض الخميس (استبيان الموظفات الأسبوعي) ─────────
+    // nabd_responses : إجابات الموظفات (الحالية والمؤرشفة)
+    // nabd_settings/form : حالة الفتح + نص رسالة واتساب
+    // الإرسال مسموح فقط الخميس 8:30 ص – 4:00 م بتوقيت الرياض (5:30 – 13:00 UTC)
+    // القراءة والتعديل والحذف للمشرف فقط (admin@nabd-alkhamis.app)
+    function nabdAdmin() {
+      return request.auth != null
+        && request.auth.token.email == 'admin@nabd-alkhamis.app';
+    }
+    function nabdMinutes() { return request.time.hours() * 60 + request.time.minutes(); }
+    function nabdInWindow() {
+      return request.time.dayOfWeek() == 4 && nabdMinutes() >= 330 && nabdMinutes() < 780;
+    }
+    function nabdSettings() { return /databases/$(database)/documents/nabd_settings/form; }
+    function nabdOpen() {
+      return (!exists(nabdSettings()) && nabdInWindow())
+        || (exists(nabdSettings()) && (
+              get(nabdSettings()).data.get('mode', 'auto') == 'open'
+              || (get(nabdSettings()).data.get('mode', 'auto') == 'auto' && nabdInWindow())));
+    }
+    function nabdValid() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['name','phone','achievement','challenge','supportType',
+                               'supportNote','createdAt','archived','waSent','waCount','source'])
+        && d.name is string && d.name.size() >= 2 && d.name.size() <= 120
+        && d.phone is string && d.phone.matches('^[0-9]{9,15}$')
+        && d.achievement is string && d.achievement.size() >= 1 && d.achievement.size() <= 3000
+        && d.challenge is string && d.challenge.size() >= 1 && d.challenge.size() <= 3000
+        && d.supportType in ['session', 'self', 'resources']
+        && d.supportNote is string && d.supportNote.size() <= 2000
+        && d.createdAt == request.time
+        && d.archived == false && d.waSent == false && d.waCount == 0
+        && d.source == 'form';
+    }
+    match /nabd_responses/{id} {
+      allow create: if nabdAdmin() || (nabdOpen() && nabdValid());
+      allow read, update, delete: if nabdAdmin();
+    }
+    match /nabd_settings/{docId} {
+      allow read: if true;
+      allow write: if nabdAdmin();
+    }
+
+    // ───────── نظام تسجيل الحضور ─────────
+    // att_log      : سجل الحضور (مستند لكل تسجيل)
+    // guest_list_fb: قائمة المعازيم
+    // omar_club    : بيانات نادي عمر
+    // sess_att     : سجلات حضور الجلسات
+    // sess_abs     : سجلات غياب الجلسات
+    // merged_data  : جدول دمج المعرفات
+    match /att_log/{document=**} {
+      allow read, write: if true;
+    }
+    match /guest_list_fb/{document=**} {
+      allow read, write: if true;
+    }
+    match /omar_club/{document=**} {
+      allow read, write: if true;
+    }
+    match /sess_att/{document=**} {
+      allow read, write: if true;
+    }
+    match /sess_abs/{document=**} {
+      allow read, write: if true;
+    }
+    match /merged_data/{document=**} {
+      allow read, write: if true;
+    }
+
+    // ───────── حصاد رحلة ملتقى زادي (المحطات السبع) ─────────
+    // zadi_harvest : وثيقة لكل مشاركة (بدون اسم أو بيانات تعريفية)
+    //   الحقول: stations {s1..s7: {on, note}}, imprint, count, createdAt, updatedAt
+    //   المعرّف عشوائي محفوظ على جهاز المشاركة، فإعادة الإرسال تحدّث نفس الوثيقة
+    // zadi_harvest_settings/main : النصوص + أسماء المحطات + فتح/إغلاق الاستقبال
+    // القراءة والحذف وتعديل الإعدادات للوحة فقط (zadi-harvest@hudaalshaer.app)
+    function zadiHarvestAdmin() {
+      return request.auth != null
+        && request.auth.token.email == 'zadi-harvest@hudaalshaer.app';
+    }
+    function zadiHarvestSettings() { return /databases/$(database)/documents/zadi_harvest_settings/main; }
+    function zadiHarvestOpen() {
+      return !exists(zadiHarvestSettings())
+        || get(zadiHarvestSettings()).data.get('isOpen', true) != false;
+    }
+    function zadiHarvestValid() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['stations', 'imprint', 'count', 'createdAt', 'updatedAt'])
+        && d.stations is map && d.stations.size() <= 7
+        && d.imprint is string && d.imprint.size() <= 2500
+        && d.count is int && d.count >= 0 && d.count <= 7
+        && d.updatedAt == request.time;
+    }
+    match /zadi_harvest/{id} {
+      allow create, update: if zadiHarvestAdmin() || (zadiHarvestOpen() && zadiHarvestValid());
+      allow read, delete: if zadiHarvestAdmin();
+    }
+    match /zadi_harvest_settings/{docId} {
+      allow read: if true;
+      allow write: if zadiHarvestAdmin() && docId == 'main';
+    }
+
+    // ───────── ملاحظات قسم الدعم النفسي ─────────
+    // psy_feedback : وثيقة لكل ملاحظة
+    //   الحقول: name (اسم الموظف من القائمة), dept ('yellow' = القسم الأصفر، 'support' = قسم الدعم),
+    //           positives, negatives, suggestions (وحدة منهن على الأقل مو فاضية), createdAt
+    // psy_feedback_settings/main   : العنوان + الوصف + فتح/إغلاق الاستقبال
+    // psy_feedback_settings/roster : أسماء الموظفين {yellow: [...], support: [...]} — تُدار من اللوحة
+    // القراءة والحذف وتعديل الإعدادات والأسماء للوحة فقط (psy-feedback@hudaalshaer.app)
+    function psyFeedbackAdmin() {
+      return request.auth != null
+        && request.auth.token.email == 'psy-feedback@hudaalshaer.app';
+    }
+    function psyFeedbackSettings() { return /databases/$(database)/documents/psy_feedback_settings/main; }
+    function psyFeedbackRoster() { return /databases/$(database)/documents/psy_feedback_settings/roster; }
+    function psyFeedbackOpen() {
+      return !exists(psyFeedbackSettings())
+        || get(psyFeedbackSettings()).data.get('isOpen', true) != false;
+    }
+    function psyFeedbackValid() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['name', 'dept', 'positives', 'negatives', 'suggestions', 'createdAt'])
+        && d.keys().hasAll(['name', 'dept', 'positives', 'negatives', 'suggestions', 'createdAt'])
+        && d.name is string && d.name.size() >= 2 && d.name.size() <= 120
+        && d.dept in ['yellow', 'support']
+        && (!exists(psyFeedbackRoster())
+            || d.name in get(psyFeedbackRoster()).data.get(d.dept, []))
+        && d.positives is string && d.positives.size() <= 3000
+        && d.negatives is string && d.negatives.size() <= 3000
+        && d.suggestions is string && d.suggestions.size() <= 3000
+        && (d.positives.size() > 0 || d.negatives.size() > 0 || d.suggestions.size() > 0)
+        && d.createdAt == request.time;
+    }
+    match /psy_feedback/{id} {
+      allow create: if psyFeedbackOpen() && psyFeedbackValid();
+      allow read, delete: if psyFeedbackAdmin();
+      allow update: if false;
+    }
+    match /psy_feedback_settings/{docId} {
+      allow read: if true;
+      allow write: if psyFeedbackAdmin() && docId in ['main', 'roster'];
+    }
+
+    // ───────── ملاحظات قسم المعلوماتية ─────────
+    // it_feedback : وثيقة لكل ملاحظة
+    //   الحقول: name (اسم الموظف), positives, negatives, suggestions
+    //           (وحدة منهن على الأقل مو فاضية), createdAt
+    // it_feedback_settings/main : العنوان + الوصف + فتح/إغلاق الاستقبال
+    // القراءة والحذف وتعديل الإعدادات للوحة فقط (it-feedback@hudaalshaer.app)
+    function itFeedbackAdmin() {
+      return request.auth != null
+        && request.auth.token.email == 'it-feedback@hudaalshaer.app';
+    }
+    function itFeedbackSettings() { return /databases/$(database)/documents/it_feedback_settings/main; }
+    function itFeedbackOpen() {
+      return !exists(itFeedbackSettings())
+        || get(itFeedbackSettings()).data.get('isOpen', true) != false;
+    }
+    function itFeedbackValid() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['name', 'positives', 'negatives', 'suggestions', 'createdAt'])
+        && d.keys().hasAll(['name', 'positives', 'negatives', 'suggestions', 'createdAt'])
+        && d.name is string && d.name.size() >= 2 && d.name.size() <= 120
+        && d.positives is string && d.positives.size() <= 3000
+        && d.negatives is string && d.negatives.size() <= 3000
+        && d.suggestions is string && d.suggestions.size() <= 3000
+        && (d.positives.size() > 0 || d.negatives.size() > 0 || d.suggestions.size() > 0)
+        && d.createdAt == request.time;
+    }
+    match /it_feedback/{id} {
+      allow create: if itFeedbackOpen() && itFeedbackValid();
+      allow read, delete: if itFeedbackAdmin();
+      allow update: if false;
+    }
+    match /it_feedback_settings/{docId} {
+      allow read: if true;
+      allow write: if itFeedbackAdmin() && docId == 'main';
+    }
+
+    // ───────── ملاحظات قسم الإشراف ─────────
+    // sup_feedback : وثيقة لكل ملاحظة
+    //   الحقول: name (اسم الموظف من القائمة), positives, negatives, suggestions
+    //           (وحدة منهن على الأقل مو فاضية), createdAt
+    // sup_feedback_settings/main   : العنوان + الوصف + فتح/إغلاق الاستقبال
+    // sup_feedback_settings/roster : أسماء الموظفين {names: [...]} — تُدار من اللوحة
+    // القراءة والحذف وتعديل الإعدادات والأسماء للوحة فقط (sup-feedback@hudaalshaer.app)
+    function supFeedbackAdmin() {
+      return request.auth != null
+        && request.auth.token.email == 'sup-feedback@hudaalshaer.app';
+    }
+    function supFeedbackSettings() { return /databases/$(database)/documents/sup_feedback_settings/main; }
+    function supFeedbackRoster() { return /databases/$(database)/documents/sup_feedback_settings/roster; }
+    function supFeedbackOpen() {
+      return !exists(supFeedbackSettings())
+        || get(supFeedbackSettings()).data.get('isOpen', true) != false;
+    }
+    function supFeedbackValid() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['name', 'positives', 'negatives', 'suggestions', 'createdAt'])
+        && d.keys().hasAll(['name', 'positives', 'negatives', 'suggestions', 'createdAt'])
+        && d.name is string && d.name.size() >= 2 && d.name.size() <= 120
+        && exists(supFeedbackRoster())
+        && d.name in get(supFeedbackRoster()).data.get('names', [])
+        && d.positives is string && d.positives.size() <= 3000
+        && d.negatives is string && d.negatives.size() <= 3000
+        && d.suggestions is string && d.suggestions.size() <= 3000
+        && (d.positives.size() > 0 || d.negatives.size() > 0 || d.suggestions.size() > 0)
+        && d.createdAt == request.time;
+    }
+    match /sup_feedback/{id} {
+      allow create: if supFeedbackOpen() && supFeedbackValid();
+      allow read, delete: if supFeedbackAdmin();
+      allow update: if false;
+    }
+    match /sup_feedback_settings/{docId} {
+      allow read: if true;
+      allow write: if supFeedbackAdmin() && docId in ['main', 'roster'];
+    }
+
+    // ───────── مواكب النجاح 2026: تسجيل الطالبات (روابط المدارس + الرابط العام + الحفلات) ─────────
+    // sev_settings/app: إعدادات عامة — قراءة للجميع، كتابة للإدارة
+    // sev_parties/{id}: الحفلات (الاسم، اليوم، الساعة، السعة بالمقاعد، فتح/إغلاق، رقم الحفلة) — قراءة للجميع
+    // sev_schools/{token}: الروابط (المدارس + GENERAL) مع حد التسجيلات cap والإغلاق closed
+    //   ولكل رابط اختيارياً: price (أسعار خاصة به بدل أسعار الإعدادات) و maxExtras (حد المرافقين الخاص به)
+    // sev_counts/{p_حفلة | q_حفلة | s_رابط}: مقاعد الحفلة كلها، ومقاعد الطالبات فيها، والتسجيلات لكل رابط {n, last}
+    //   تُحدَّث مع كل تسجيل في نفس المعاملة؛ القاعدة تتأكد أن الزيادة مطابقة وأنها لا تتجاوز السعة
+    // sev_regs: تسجيلات الطالبات — إنشاء من الجهاز، وصاحبة التسجيل تضيف مرافقين أو تعدّل الأسماء أو تلغي (والباقي للإدارة)
+    // sev_students: قائمة الطالبات المدعوات — للإدارة فقط
+    // sev_staff/{المفتاح}: الكادر والضيوف — وثيقة لكل مدرسة {schoolId, people, partyId, cap, closed, rev}
+    //   رابط المديرة = رابط المدرسة + &k=المفتاح؛ معرفة المفتاح هي الصلاحية (قراءة وثيقة واحدة فقط، بدون عرض القائمة)
+    //   الإنشاء والحذف للإدارة؛ المديرة تعدّل القائمة والحفلة فقط، مع rev+1 وعدّادات الحفلة بالفرق الصحيح
+    // الإدارة: admin@sev-schools.app
+    function isSevAdmin() {
+      return request.auth != null && request.auth.token.email == 'admin@sev-schools.app';
+    }
+    // ── حسابات الصلاحيات (عرض فقط): sev_users/{uid} {name, username, perms[], schools[], active}
+    //    schools فارغة = كل المدارس؛ وإلا ترى التسجيلات والكادر لهذه المدارس فقط
+    function sevUserPath() {
+      return /databases/$(database)/documents/sev_users/$(request.auth.uid);
+    }
+    function isSevUser() {
+      return request.auth != null && exists(sevUserPath()) && get(sevUserPath()).data.get('active', true) != false;
+    }
+    function sevCanAny(ps) {
+      return isSevUser() && get(sevUserPath()).data.get('perms', []).hasAny(ps);
+    }
+    function sevInScope(sid) {
+      return get(sevUserPath()).data.get('schools', []).size() == 0
+        || sid in get(sevUserPath()).data.get('schools', []);
+    }
+    function sevAllSchools() {
+      return get(sevUserPath()).data.get('schools', []).size() == 0;
+    }
+    function sevSettings() {
+      return get(/databases/$(database)/documents/sev_settings/app).data;
+    }
+    function sevOpen() {
+      let s = sevSettings();
+      return s.get('open', false) == true
+        && (s.get('closeAtMs', 0) == 0 || request.time.toMillis() < s.get('closeAtMs', 0));
+    }
+    // حد المرافقين: حد الرابط (maxExtras على وثيقة المدرسة) إن وُجد، وإلا الافتراضي من الإعدادات
+    function sevMaxEx(sid) {
+      return get(/databases/$(database)/documents/sev_schools/$(sid)).data.get('maxExtras', sevSettings().get('maxExtras', 2));
+    }
+    // المرافق بدل الأم (إذا لم تحضر وكان «مرافق بدلها مجاناً» sub مفعّلاً في رسوم الرابط) لا يُحسب من حد المرافقين
+    //   الرسوم: أسعار الرابط الخاصة price، وإلا أسعار نوعه في الإعدادات (school / gen، أو الشكل القديم بدون أنواع)
+    function sevMomBonus(sid, mother) {
+      let pr = sevSettings().get('price', {});
+      let sd = get(/databases/$(database)/documents/sev_schools/$(sid)).data;
+      let lp = sd.get('price', pr.get((sid == 'GENERAL' || sd.get('general', false) == true) ? 'gen' : 'school', pr));
+      return (!mother && lp.get('sub', true) != false) ? 1 : 0;
+    }
+    function sevValidReg(d) {
+      return d.size() <= 30
+        && d.schoolId is string
+        && d.partyId is string
+        && d.studentName is string && d.studentName.size() >= 2 && d.studentName.size() <= 120
+        && d.mother is bool
+        && d.extras is list
+        && d.extras.size() <= sevMaxEx(d.schoolId) + sevMomBonus(d.schoolId, d.mother)
+        && d.seats == 1 + (d.mother ? 1 : 0) + d.extras.size()
+        && (!('ans' in d) || (d.ans is map && d.ans.size() <= 60));
+    }
+    function sevCountPath(k) {
+      return /databases/$(database)/documents/sev_counts/$(k);
+    }
+    function sevCount(k) {
+      return exists(sevCountPath(k)) ? get(sevCountPath(k)).data.n : 0;
+    }
+    // مقاعد الطالبات: q_ = مقاعد الطالبات فقط (و p_ = الكل مع الكادر)
+    //   إن كان للحفلة staffReserve فالطالبات لا يتجاوزن (السعة − المحجوز)، والمحجوز يبقى لرابط المديرة
+    function sevStuSeatsOk(regId, party, pid, delta) {
+      let r = party.get('staffReserve', 0);
+      let qk = 'q_' + pid;
+      return r == 0 || party.get('capacity', 0) == 0
+        || (getAfter(sevCountPath(qk)).data.n == sevCount(qk) + delta
+          && getAfter(sevCountPath(qk)).data.last == regId
+          && getAfter(sevCountPath(qk)).data.n <= party.get('capacity', 0) - r);
+    }
+    // الحفلة مفتوحة وتظهر في هذا النوع من الروابط (show.school / show.gen) ومن حفلات المدرسة (parties، فارغة = الكل) وفيها مقاعد،
+    //   والرابط مفتوح ولم يكتمل، والعدّادان زادا بالقيمة الصحيحة، ومقاعد الكادر المحجوزة لا تُمس
+    function sevCapsOk(regId, d) {
+      let party = get(/databases/$(database)/documents/sev_parties/$(d.partyId)).data;
+      let sch = get(/databases/$(database)/documents/sev_schools/$(d.schoolId)).data;
+      let pk = 'p_' + d.partyId;
+      let sk = 's_' + d.schoolId;
+      let pa = getAfter(sevCountPath(pk)).data;
+      let sa = getAfter(sevCountPath(sk)).data;
+      return party.get('open', false) == true
+        // الرابط العام والروابط الخاصة: اختيار الرابط الخاص في show.c إن وُجد، وإلا حسب «الرابط العام»
+        && ((d.schoolId == 'GENERAL' || sch.get('general', false) == true)
+          ? party.get('show', {}).get('c', {}).get(d.schoolId, party.get('show', {}).get('gen', true)) != false
+          : party.get('show', {}).get('school', true) != false)
+        && sch.get('closed', false) != true
+        && (sch.get('parties', []).size() == 0 || d.partyId in sch.get('parties', []))
+        && pa.n == sevCount(pk) + d.seats && pa.last == regId
+        && (party.get('capacity', 0) == 0 || pa.n <= party.get('capacity', 0))
+        && sevStuSeatsOk(regId, party, d.partyId, d.seats)
+        && sa.n == sevCount(sk) + 1 && sa.last == regId
+        && (sch.get('cap', 0) == 0 || sa.n <= sch.get('cap', 0));
+    }
+    // ── الرسوم ── كل تسجيل يحفظ أسعاره لحظة التسجيل pr = {s, m, x:[سعر كل مرافق]} (و z = معفى، من الإدارة فقط)
+    //    الأسعار تُحسب في الصفحة من «الإعدادات»؛ هنا نتحقق من الشكل فقط (اللوحة تعرض المبالغ وتستطيع إعادة حسابها)
+    function sevPrOk(d) {
+      return !('pr' in d)
+        || (d.pr is map && d.pr.keys().hasOnly(['s', 'm', 'x'])
+          && d.pr.x is list && d.pr.x.size() == d.extras.size());
+    }
+    // ── إضافة مرافقين لتسجيل سابق (من نفس الجهاز الذي سجّل) ──
+    //    القديم يبقى كما هو (الأسماء والرموز والأسعار)، والجديد بأسعار الإعدادات الحالية
+    //    xr يزيد واحداً، وعدّاد الحفلة يزيد بعدد المرافقين الجدد في نفس الطلب ولا يتجاوز السعة
+    function sevAddSeatsOk(regId, pid, delta) {
+      let party = get(/databases/$(database)/documents/sev_parties/$(pid)).data;
+      let pk = 'p_' + pid;
+      let pa = getAfter(sevCountPath(pk)).data;
+      return party.get('open', false) == true
+        && pa.n == sevCount(pk) + delta && pa.last == regId
+        && (party.get('capacity', 0) == 0 || pa.n <= party.get('capacity', 0))
+        && sevStuSeatsOk(regId, party, pid, delta);
+    }
+    function sevAddPrOk(o, d, on, nn) {
+      let op = o.get('pr', { 's': 0, 'm': 0, 'x': [] });
+      return d.pr is map && d.pr.keys().hasOnly(['s', 'm', 'x', 'z'])
+        && d.pr.s == op.s && d.pr.m == op.m && d.pr.get('z', false) == op.get('z', false)
+        && d.pr.x is list && d.pr.x.size() == nn
+        && (!('pr' in o) || d.pr.x.hasAll(op.x));
+    }
+    function sevAddExOk(regId, o, d) {
+      let on = o.extras.size();
+      let nn = d.extras.size();
+      return o.ownerUid == request.auth.uid
+        && sevSettings().get('addEx', true) == true
+        && sevOpen()
+        && d.diff(o).affectedKeys().hasOnly(['extras', 'extraMobiles', 'seats', 'tk', 'tks', 'pr', 'xr', 'updatedAt'])
+        && d.extras is list && nn > on
+        && nn <= sevMaxEx(o.schoolId) + sevMomBonus(o.schoolId, o.mother)
+        && d.extras.hasAll(o.extras)
+        && d.extraMobiles is list && d.extraMobiles.size() == nn
+        && d.seats == o.seats + (nn - on)
+        && d.get('xr', 0) == o.get('xr', 0) + 1
+        && d.tk.s == o.get('tk', d.tk).s && d.tk.m == o.get('tk', d.tk).m
+        && d.tk.e is list && d.tk.e.size() == nn
+        && (!('tk' in o) || d.tk.e.hasAll(o.tk.e))
+        && d.tks is list && d.tks.hasAll(o.get('tks', [])) && d.tks.size() <= d.seats
+        && get(/databases/$(database)/documents/sev_schools/$(o.schoolId)).data.get('closed', false) != true
+        && sevAddPrOk(o, d, on, nn)
+        && sevAddSeatsOk(regId, o.partyId, nn - on);
+    }
+    // ── تعديل التسجيل وإلغاؤه من صاحبته (نفس الجهاز) والتسجيل مفتوح ──
+    //    التعديل: الأسماء والأرقام والإجابات فقط (نفس عدد المقاعد والرموز والأسعار)، و ue يزيد واحداً
+    function sevEditOk(o, d) {
+      return o.ownerUid == request.auth.uid
+        && sevOpen()
+        && get(/databases/$(database)/documents/sev_schools/$(o.schoolId)).data.get('closed', false) != true
+        && d.diff(o).affectedKeys().hasOnly(['studentName', 'mobile', 'motherName', 'motherMobile', 'extras', 'extraMobiles', 'ans', 'ue', 'updatedAt'])
+        && d.get('ue', 0) == o.get('ue', 0) + 1
+        && d.size() <= 30
+        && d.studentName is string && d.studentName.size() >= 2 && d.studentName.size() <= 120
+        && d.extras is list && d.extras.size() == o.extras.size()
+        && (!('extraMobiles' in d) || (d.extraMobiles is list && d.extraMobiles.size() <= d.extras.size()))
+        && (o.mother == true || d.get('motherName', '') == o.get('motherName', ''))
+        && (!('ans' in d) || (d.ans is map && d.ans.size() <= 60));
+    }
+    //    الإلغاء: حذف التسجيل مع نقص عدّادي الحفلة (p_ و q_) بعدد مقاعده وعدّاد الرابط (s_) بواحد في نفس الطلب
+    function sevCancelOk(regId, o) {
+      let pk = 'p_' + o.partyId;
+      let qk = 'q_' + o.partyId;
+      let sk = 's_' + o.schoolId;
+      return o.ownerUid == request.auth.uid
+        && sevOpen()
+        && get(/databases/$(database)/documents/sev_schools/$(o.schoolId)).data.get('closed', false) != true
+        && (o.partyId == ''
+          || (getAfter(sevCountPath(pk)).data.n == sevCount(pk) - o.seats && getAfter(sevCountPath(pk)).data.last == regId
+            && getAfter(sevCountPath(qk)).data.n == sevCount(qk) - o.seats && getAfter(sevCountPath(qk)).data.last == regId))
+        && getAfter(sevCountPath(sk)).data.n == sevCount(sk) - 1 && getAfter(sevCountPath(sk)).data.last == regId;
+    }
+    // صفحة البطاقة تتبع التسجيل: ما يتغيّر فيها يطابق التسجيل بعد الطلب
+    function sevPassSync(rid) {
+      let ch = request.resource.data.diff(resource.data).affectedKeys();
+      let ra = getAfter(/databases/$(database)/documents/sev_regs/$(rid)).data;
+      return ch.hasOnly(['studentName', 'motherName', 'extras', 'tk', 'updatedAt'])
+        && (!ch.hasAny(['studentName']) || request.resource.data.studentName == ra.studentName)
+        && (!ch.hasAny(['motherName']) || request.resource.data.motherName == ra.get('motherName', ''))
+        && (!ch.hasAny(['extras']) || request.resource.data.extras == ra.extras)
+        && (!ch.hasAny(['tk']) || request.resource.data.tk == ra.tk);
+    }
+    // ── الكادر والضيوف ──
+    function sevStaffPath(sk) {
+      return /databases/$(database)/documents/sev_staff/$(sk);
+    }
+    // الحد: حد المدرسة إن وُجد، وإلا الافتراضي من الإعدادات (١٠)
+    function sevStaffLim(o) {
+      return o.get('cap', 0) > 0 ? o.get('cap', 0) : sevSettings().get('staffCap', 10);
+    }
+    // عدّاد الحفلة تغيّر بالفرق الصحيح في نفس المعاملة
+    function sevStaffCntOk(sk, key, delta) {
+      let a = getAfter(sevCountPath(key)).data;
+      return a.n == sevCount(key) + delta && a.last == 'staff_' + sk;
+    }
+    // الحفلة مفتوحة ولم تتجاوز سعتها بعد الزيادة
+    function sevPartyRoom(pid) {
+      let party = get(/databases/$(database)/documents/sev_parties/$(pid)).data;
+      return party.get('open', false) == true
+        && (party.get('capacity', 0) == 0 || getAfter(sevCountPath('p_' + pid)).data.n <= party.get('capacity', 0));
+    }
+    // نفس الحفلة: يتغيّر عدّادها بالفرق (والزيادة تحتاج مقاعد)؛ حفلة جديدة: يُنقص من القديمة ويُزاد على الجديدة
+    function sevStaffSeatsOk(sk, o, d) {
+      let on = o.get('people', []).size();
+      let nn = d.people.size();
+      let op = o.get('partyId', '');
+      let np = d.partyId;
+      return (nn == 0 || np != '')
+        && (op == np
+          ? (on == nn || (sevStaffCntOk(sk, 'p_' + np, nn - on) && (nn < on || sevPartyRoom(np))))
+          : ((op == '' || on == 0 || sevStaffCntOk(sk, 'p_' + op, 0 - on))
+             && (nn == 0 || (sevStaffCntOk(sk, 'p_' + np, nn) && sevPartyRoom(np)))));
+    }
+    // كتابة عدّاد من رابط المديرة: وثيقة الكادر رُفع rev فيها بنفس المعاملة، والعدّاد يخص حفلتها القديمة أو الجديدة
+    function sevStaffBumped(sk, k) {
+      let b = get(sevStaffPath(sk)).data;
+      let a = getAfter(sevStaffPath(sk)).data;
+      return a.get('rev', 0) == b.get('rev', 0) + 1
+        && (k == 'p_' + a.get('partyId', '') || k == 'p_' + b.get('partyId', ''));
+    }
+    match /sev_staff/{sk} {
+      allow get: if true;
+      allow list: if isSevAdmin()
+        || (sevCanAny(['staff', 'summary', 'regs', 'export', 'gate']) && sevInScope(resource.data.schoolId));
+      allow create, delete: if isSevAdmin();
+      allow update: if isSevAdmin() || (request.auth != null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['people', 'tks', 'partyId', 'rev', 'updatedAt'])
+        && request.resource.data.people is list
+        && request.resource.data.people.size() <= sevStaffLim(resource.data)
+        && request.resource.data.partyId is string
+        && request.resource.data.rev == resource.data.get('rev', 0) + 1
+        && resource.data.get('closed', false) != true
+        && sevOpen()
+        && sevStaffSeatsOk(sk, resource.data, request.resource.data));
+    }
+
+    match /sev_settings/{docId} {
+      allow read: if true;
+      allow write: if isSevAdmin();
+    }
+    // الحفلات: الكتابة للإدارة، ولحسابات الصلاحيات حسب ما أُعطي لها: p_add إضافة، p_edit تعديل (والفتح والإغلاق والأرشفة)، p_del حذف
+    function sevPartyKeysOk(ks) {
+      return ks.hasOnly(['name', 'date', 'time', 'timeEnd', 'capacity', 'staffReserve', 'eventId', 'chairStart', 'open', 'updatedAt', 'show', 'arch']);
+    }
+    match /sev_parties/{id} {
+      allow read: if true;
+      allow write: if isSevAdmin();
+      allow create: if sevCanAny(['p_add']) && sevPartyKeysOk(request.resource.data.keys())
+        && request.resource.data.get('capacity', 0) is int && request.resource.data.get('staffReserve', 0) is int;
+      allow update: if sevCanAny(['p_edit']) && sevPartyKeysOk(request.resource.data.diff(resource.data).affectedKeys())
+        && request.resource.data.get('capacity', 0) is int && request.resource.data.get('staffReserve', 0) is int;
+      allow delete: if sevCanAny(['p_del']);
+    }
+    match /sev_schools/{schoolId} {
+      allow get: if true;
+      allow list: if isSevAdmin() || isSevUser();
+      allow write: if isSevAdmin();
+    }
+    match /sev_counts/{k} {
+      allow read: if true;
+      allow write: if isSevAdmin();
+      // عدّادا الحفلة الجديدة (صفر) من حساب له صلاحية إضافة الحفلات
+      allow create: if sevCanAny(['p_add'])
+        && k.matches('^[pq]_[A-Za-z0-9]{10,40}$')
+        && request.resource.data.keys().hasOnly(['n', 'last'])
+        && request.resource.data.n == 0 && request.resource.data.last == 'admin'
+        && exists(/databases/$(database)/documents/sev_parties/$(k.split('_')[1]));
+      // من صفحة التسجيل: فقط مع إنشاء تسجيل جديد في نفس المعاملة
+      // أو من رابط المديرة: فقط مع تعديل قائمة الكادر في نفس المعاملة
+      allow create, update: if request.auth != null
+        && request.resource.data.keys().hasOnly(['n', 'last'])
+        && request.resource.data.n is int
+        && request.resource.data.last is string
+        && ((!exists(/databases/$(database)/documents/sev_regs/$(request.resource.data.last))
+             && existsAfter(/databases/$(database)/documents/sev_regs/$(request.resource.data.last)))
+          || (request.resource.data.last.matches('^staff_[A-Za-z0-9]{10,40}$')
+             && sevStaffBumped(request.resource.data.last.split('_')[1], k))
+          // إضافة مرافقين لتسجيل موجود: التسجيل نفسه تتحقق منه قاعدة sev_regs (الزيادة والسعة)
+          || (k.matches('^[pq]_.+')
+             && exists(/databases/$(database)/documents/sev_regs/$(request.resource.data.last))
+             && getAfter(/databases/$(database)/documents/sev_regs/$(request.resource.data.last)).data.get('xr', 0)
+                == get(/databases/$(database)/documents/sev_regs/$(request.resource.data.last)).data.get('xr', 0) + 1
+             && (k == 'p_' + get(/databases/$(database)/documents/sev_regs/$(request.resource.data.last)).data.partyId
+               || k == 'q_' + get(/databases/$(database)/documents/sev_regs/$(request.resource.data.last)).data.partyId))
+          // إلغاء التسجيل من صاحبته: التسجيل يُحذف في نفس الطلب، والنقص الصحيح تتحقق منه قاعدة sev_regs (sevCancelOk)
+          || (exists(/databases/$(database)/documents/sev_regs/$(request.resource.data.last))
+             && !existsAfter(/databases/$(database)/documents/sev_regs/$(request.resource.data.last))
+             && get(/databases/$(database)/documents/sev_regs/$(request.resource.data.last)).data.ownerUid == request.auth.uid
+             && (k == 'p_' + get(/databases/$(database)/documents/sev_regs/$(request.resource.data.last)).data.partyId
+               || k == 'q_' + get(/databases/$(database)/documents/sev_regs/$(request.resource.data.last)).data.partyId
+               || k == 's_' + get(/databases/$(database)/documents/sev_regs/$(request.resource.data.last)).data.schoolId)));
+    }
+    match /sev_regs/{regId} {
+      allow read: if isSevAdmin()
+        || (request.auth != null && resource.data.ownerUid == request.auth.uid)
+        || (sevCanAny(['regs', 'summary', 'export', 'gate']) && sevInScope(resource.data.schoolId));
+      allow create: if isSevAdmin() || (request.auth != null
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.serverAt == request.time
+        && sevOpen()
+        && sevValidReg(request.resource.data)
+        && sevPrOk(request.resource.data)
+        && (!('tks' in request.resource.data) || (request.resource.data.tks is list && request.resource.data.tks.size() <= request.resource.data.seats))
+        && sevCapsOk(regId, request.resource.data));
+      allow update: if isSevAdmin() || (request.auth != null
+        && (sevAddExOk(regId, resource.data, request.resource.data) || sevEditOk(resource.data, request.resource.data)));
+      allow delete: if isSevAdmin() || (request.auth != null && sevCancelOk(regId, resource.data));
+    }
+    // صفحة البطاقة العامة sev_pass/{معرّف التسجيل}: الأسماء والرموز والحفلة فقط — بدون أرقام جوال
+    //   رابط البطاقات ticket.html?r=… يقرأ هذه الوثيقة فقط، ولا يصل للتسجيل نفسه
+    //   تُنشأ مع التسجيل في نفس الطلب (من صاحبة التسجيل)، وتتبعه عند الإضافة والتعديل، وتُحذف مع إلغائه
+    match /sev_pass/{rid} {
+      allow get: if true;
+      allow list: if isSevAdmin();
+      allow create: if isSevAdmin() || (request.auth != null
+        && !exists(/databases/$(database)/documents/sev_regs/$(rid))
+        && existsAfter(/databases/$(database)/documents/sev_regs/$(rid))
+        && getAfter(/databases/$(database)/documents/sev_regs/$(rid)).data.ownerUid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['studentName', 'mother', 'motherName', 'extras', 'tk', 'partyId', 'schoolId', 'updatedAt']));
+      // صاحبة التسجيل تحدّث صفحة بطاقتها لتطابق تسجيلها (الأسماء والرموز نفسها بالضبط)، مع الإضافة أو بعدها
+      allow update: if isSevAdmin() || (request.auth != null
+        && getAfter(/databases/$(database)/documents/sev_regs/$(rid)).data.ownerUid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['studentName', 'mother', 'motherName', 'extras', 'tk', 'partyId', 'schoolId', 'updatedAt'])
+        && sevPassSync(rid));
+      // تُحذف مع إلغاء التسجيل من صاحبته في نفس الطلب
+      allow delete: if isSevAdmin() || (request.auth != null
+        && exists(/databases/$(database)/documents/sev_regs/$(rid))
+        && get(/databases/$(database)/documents/sev_regs/$(rid)).data.ownerUid == request.auth.uid
+        && !existsAfter(/databases/$(database)/documents/sev_regs/$(rid)));
+    }
+    // sev_forms/{id}: إجابات «النموذج المستقل» على الرابط العام أو رابط خاص (form.mode == 'form') — بدون حفلات ومقاعد
+    //   الإنشاء من صفحة الرابط إذا كان الرابط من نوع النموذج وغير مغلق، والقراءة والتعديل والحذف للإدارة
+    match /sev_forms/{fid} {
+      allow read, update, delete: if isSevAdmin();
+      allow create: if isSevAdmin() || (request.auth != null
+        && request.resource.data.keys().hasOnly(['linkId', 'ans', 'ownerUid', 'createdAt', 'serverAt'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.serverAt == request.time
+        && request.resource.data.linkId is string
+        && request.resource.data.ans is map && request.resource.data.ans.size() <= 60
+        && exists(/databases/$(database)/documents/sev_schools/$(request.resource.data.linkId))
+        && get(/databases/$(database)/documents/sev_schools/$(request.resource.data.linkId)).data.get('general', false) == true
+        && get(/databases/$(database)/documents/sev_schools/$(request.resource.data.linkId)).data.get('form', {}).get('mode', 'reg') == 'form'
+        && get(/databases/$(database)/documents/sev_schools/$(request.resource.data.linkId)).data.get('closed', false) != true);
+    }
+    // sev_private: بيانات للإدارة فقط (أرقام المشرفات sups) — لا تُقرأ من صفحات التسجيل
+    match /sev_private/{docId} {
+      allow read, write: if isSevAdmin();
+    }
+    match /sev_students/{id} {
+      allow read: if isSevAdmin() || (sevCanAny(['students', 'regs', 'export']) && sevAllSchools());
+      allow write: if isSevAdmin();
+    }
+    // حسابات الصلاحيات: كل حساب يقرأ وثيقته فقط، والكتابة للإدارة
+    match /sev_users/{uid} {
+      allow read: if isSevAdmin() || (request.auth != null && request.auth.uid == uid);
+      allow write: if isSevAdmin();
+    }
+    // اسم المستخدم ← البريد الداخلي (يُقرأ عند الدخول فقط، بدون عرض القائمة)
+    match /sev_logins/{name} {
+      allow get: if true;
+      allow list, write: if isSevAdmin();
+    }
+    // ── بطاقات الدخول: حالة الدخول لكل بطاقة sev_checkins/{رمز البطاقة} ──
+    //    يكتبها الماسح (حساب له صلاحية gate) أو الإدارة. معرّف الوثيقة = الرمز، فالدخول مرة واحدة فقط:
+    //    إنشاء ثانٍ لنفس الرمز يُرفض (تحديث)، حتى لو مُسح من بابين مختلفين
+    function sevGate() {
+      return isSevAdmin() || sevCanAny(['gate']);
+    }
+    match /sev_checkins/{tid} {
+      allow read: if sevGate() || sevCanAny(['regs', 'summary']);
+      allow create: if sevGate()
+        && request.resource.data.keys().hasOnly(['tid', 'partyId', 'kind', 'name', 'schoolId', 'ref', 'at', 'atMs', 'by', 'byName', 'src', 'dev'])
+        && request.resource.data.tid == tid
+        && tid.matches('^[A-Z0-9]{10}$')
+        && request.resource.data.partyId is string
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.at == request.time;
+      allow delete: if sevGate();
+      allow update: if false;
+    }
+
+    // ───────── نسخة التجربة (dev) من مواكب النجاح 2026 — نفس القواعد على مجموعات sevdev_ المنفصلة ─────────
+    // ───────── مواكب النجاح 2026 (تجريبي): تسجيل الطالبات (روابط المدارس + الرابط العام + الحفلات) ─────────
+    // sevdev_settings/app: إعدادات عامة — قراءة للجميع، كتابة للإدارة
+    // sevdev_parties/{id}: الحفلات (الاسم، اليوم، الساعة، السعة بالمقاعد، فتح/إغلاق، رقم الحفلة) — قراءة للجميع
+    // sevdev_schools/{token}: الروابط (المدارس + GENERAL) مع حد التسجيلات cap والإغلاق closed
+    // sevdev_counts/{p_حفلة | q_حفلة | s_رابط}: مقاعد الحفلة كلها، ومقاعد الطالبات فيها، والتسجيلات لكل رابط {n, last}
+    //   تُحدَّث مع كل تسجيل في نفس المعاملة؛ القاعدة تتأكد أن الزيادة مطابقة وأنها لا تتجاوز السعة
+    // sevdev_regs: تسجيلات الطالبات — إنشاء من الجهاز، وصاحبة التسجيل تضيف مرافقين أو تعدّل الأسماء أو تلغي (والباقي للإدارة)
+    // sevdev_students: قائمة الطالبات المدعوات — للإدارة فقط
+    // sevdev_staff/{المفتاح}: الكادر والضيوف — وثيقة لكل مدرسة {schoolId, people, partyId, cap, closed, rev}
+    //   رابط المديرة = رابط المدرسة + &k=المفتاح؛ معرفة المفتاح هي الصلاحية (قراءة وثيقة واحدة فقط، بدون عرض القائمة)
+    //   الإنشاء والحذف للإدارة؛ المديرة تعدّل القائمة والحفلة فقط، مع rev+1 وعدّادات الحفلة بالفرق الصحيح
+    // الإدارة: admin@sev-schools.app
+    function isSevdAdmin() {
+      return request.auth != null && request.auth.token.email == 'admin@sev-schools.app';
+    }
+    // ── حسابات الصلاحيات (عرض فقط): sevdev_users/{uid} {name, username, perms[], schools[], active}
+    //    schools فارغة = كل المدارس؛ وإلا ترى التسجيلات والكادر لهذه المدارس فقط
+    function sevdUserPath() {
+      return /databases/$(database)/documents/sevdev_users/$(request.auth.uid);
+    }
+    function isSevdUser() {
+      return request.auth != null && exists(sevdUserPath()) && get(sevdUserPath()).data.get('active', true) != false;
+    }
+    function sevdCanAny(ps) {
+      return isSevdUser() && get(sevdUserPath()).data.get('perms', []).hasAny(ps);
+    }
+    function sevdInScope(sid) {
+      return get(sevdUserPath()).data.get('schools', []).size() == 0
+        || sid in get(sevdUserPath()).data.get('schools', []);
+    }
+    function sevdAllSchools() {
+      return get(sevdUserPath()).data.get('schools', []).size() == 0;
+    }
+    function sevdSettings() {
+      return get(/databases/$(database)/documents/sevdev_settings/app).data;
+    }
+    function sevdOpen() {
+      let s = sevdSettings();
+      return s.get('open', false) == true
+        && (s.get('closeAtMs', 0) == 0 || request.time.toMillis() < s.get('closeAtMs', 0));
+    }
+    // حد المرافقين: حد الرابط (maxExtras على وثيقة المدرسة) إن وُجد، وإلا الافتراضي من الإعدادات
+    function sevdMaxEx(sid) {
+      return get(/databases/$(database)/documents/sevdev_schools/$(sid)).data.get('maxExtras', sevdSettings().get('maxExtras', 2));
+    }
+    // المرافق بدل الأم (إذا لم تحضر وكان «مرافق بدلها مجاناً» sub مفعّلاً في رسوم الرابط) لا يُحسب من حد المرافقين
+    //   الرسوم: أسعار الرابط الخاصة price، وإلا أسعار نوعه في الإعدادات (school / gen، أو الشكل القديم بدون أنواع)
+    function sevdMomBonus(sid, mother) {
+      let pr = sevdSettings().get('price', {});
+      let sd = get(/databases/$(database)/documents/sevdev_schools/$(sid)).data;
+      let lp = sd.get('price', pr.get((sid == 'GENERAL' || sd.get('general', false) == true) ? 'gen' : 'school', pr));
+      return (!mother && lp.get('sub', true) != false) ? 1 : 0;
+    }
+    function sevdValidReg(d) {
+      return d.size() <= 30
+        && d.schoolId is string
+        && d.partyId is string
+        && d.studentName is string && d.studentName.size() >= 2 && d.studentName.size() <= 120
+        && d.mother is bool
+        && d.extras is list
+        && d.extras.size() <= sevdMaxEx(d.schoolId) + sevdMomBonus(d.schoolId, d.mother)
+        && d.seats == 1 + (d.mother ? 1 : 0) + d.extras.size()
+        && (!('ans' in d) || (d.ans is map && d.ans.size() <= 60));
+    }
+    function sevdCountPath(k) {
+      return /databases/$(database)/documents/sevdev_counts/$(k);
+    }
+    function sevdCount(k) {
+      return exists(sevdCountPath(k)) ? get(sevdCountPath(k)).data.n : 0;
+    }
+    // مقاعد الطالبات: q_ = مقاعد الطالبات فقط (و p_ = الكل مع الكادر)
+    //   إن كان للحفلة staffReserve فالطالبات لا يتجاوزن (السعة − المحجوز)، والمحجوز يبقى لرابط المديرة
+    function sevdStuSeatsOk(regId, party, pid, delta) {
+      let r = party.get('staffReserve', 0);
+      let qk = 'q_' + pid;
+      return r == 0 || party.get('capacity', 0) == 0
+        || (getAfter(sevdCountPath(qk)).data.n == sevdCount(qk) + delta
+          && getAfter(sevdCountPath(qk)).data.last == regId
+          && getAfter(sevdCountPath(qk)).data.n <= party.get('capacity', 0) - r);
+    }
+    // الحفلة مفتوحة وتظهر في هذا النوع من الروابط (show.school / show.gen) ومن حفلات المدرسة (parties، فارغة = الكل) وفيها مقاعد،
+    //   والرابط مفتوح ولم يكتمل، والعدّادان زادا بالقيمة الصحيحة، ومقاعد الكادر المحجوزة لا تُمس
+    function sevdCapsOk(regId, d) {
+      let party = get(/databases/$(database)/documents/sevdev_parties/$(d.partyId)).data;
+      let sch = get(/databases/$(database)/documents/sevdev_schools/$(d.schoolId)).data;
+      let pk = 'p_' + d.partyId;
+      let sk = 's_' + d.schoolId;
+      let pa = getAfter(sevdCountPath(pk)).data;
+      let sa = getAfter(sevdCountPath(sk)).data;
+      return party.get('open', false) == true
+        // الرابط العام والروابط الخاصة: اختيار الرابط الخاص في show.c إن وُجد، وإلا حسب «الرابط العام»
+        && ((d.schoolId == 'GENERAL' || sch.get('general', false) == true)
+          ? party.get('show', {}).get('c', {}).get(d.schoolId, party.get('show', {}).get('gen', true)) != false
+          : party.get('show', {}).get('school', true) != false)
+        && sch.get('closed', false) != true
+        && (sch.get('parties', []).size() == 0 || d.partyId in sch.get('parties', []))
+        && pa.n == sevdCount(pk) + d.seats && pa.last == regId
+        && (party.get('capacity', 0) == 0 || pa.n <= party.get('capacity', 0))
+        && sevdStuSeatsOk(regId, party, d.partyId, d.seats)
+        && sa.n == sevdCount(sk) + 1 && sa.last == regId
+        && (sch.get('cap', 0) == 0 || sa.n <= sch.get('cap', 0));
+    }
+    // ── الرسوم ── كل تسجيل يحفظ أسعاره لحظة التسجيل pr = {s, m, x:[سعر كل مرافق]} (و z = معفى، من الإدارة فقط)
+    //    الأسعار تُحسب في الصفحة من «الإعدادات»؛ هنا نتحقق من الشكل فقط (اللوحة تعرض المبالغ وتستطيع إعادة حسابها)
+    function sevdPrOk(d) {
+      return !('pr' in d)
+        || (d.pr is map && d.pr.keys().hasOnly(['s', 'm', 'x'])
+          && d.pr.x is list && d.pr.x.size() == d.extras.size());
+    }
+    // ── إضافة مرافقين لتسجيل سابق (من نفس الجهاز الذي سجّل) ──
+    //    القديم يبقى كما هو (الأسماء والرموز والأسعار)، والجديد بأسعار الإعدادات الحالية
+    //    xr يزيد واحداً، وعدّاد الحفلة يزيد بعدد المرافقين الجدد في نفس الطلب ولا يتجاوز السعة
+    function sevdAddSeatsOk(regId, pid, delta) {
+      let party = get(/databases/$(database)/documents/sevdev_parties/$(pid)).data;
+      let pk = 'p_' + pid;
+      let pa = getAfter(sevdCountPath(pk)).data;
+      return party.get('open', false) == true
+        && pa.n == sevdCount(pk) + delta && pa.last == regId
+        && (party.get('capacity', 0) == 0 || pa.n <= party.get('capacity', 0))
+        && sevdStuSeatsOk(regId, party, pid, delta);
+    }
+    function sevdAddPrOk(o, d, on, nn) {
+      let op = o.get('pr', { 's': 0, 'm': 0, 'x': [] });
+      return d.pr is map && d.pr.keys().hasOnly(['s', 'm', 'x', 'z'])
+        && d.pr.s == op.s && d.pr.m == op.m && d.pr.get('z', false) == op.get('z', false)
+        && d.pr.x is list && d.pr.x.size() == nn
+        && (!('pr' in o) || d.pr.x.hasAll(op.x));
+    }
+    function sevdAddExOk(regId, o, d) {
+      let on = o.extras.size();
+      let nn = d.extras.size();
+      return o.ownerUid == request.auth.uid
+        && sevdSettings().get('addEx', true) == true
+        && sevdOpen()
+        && d.diff(o).affectedKeys().hasOnly(['extras', 'extraMobiles', 'seats', 'tk', 'tks', 'pr', 'xr', 'updatedAt'])
+        && d.extras is list && nn > on
+        && nn <= sevdMaxEx(o.schoolId) + sevdMomBonus(o.schoolId, o.mother)
+        && d.extras.hasAll(o.extras)
+        && d.extraMobiles is list && d.extraMobiles.size() == nn
+        && d.seats == o.seats + (nn - on)
+        && d.get('xr', 0) == o.get('xr', 0) + 1
+        && d.tk.s == o.get('tk', d.tk).s && d.tk.m == o.get('tk', d.tk).m
+        && d.tk.e is list && d.tk.e.size() == nn
+        && (!('tk' in o) || d.tk.e.hasAll(o.tk.e))
+        && d.tks is list && d.tks.hasAll(o.get('tks', [])) && d.tks.size() <= d.seats
+        && get(/databases/$(database)/documents/sevdev_schools/$(o.schoolId)).data.get('closed', false) != true
+        && sevdAddPrOk(o, d, on, nn)
+        && sevdAddSeatsOk(regId, o.partyId, nn - on);
+    }
+    // ── تعديل التسجيل وإلغاؤه من صاحبته (نفس الجهاز) والتسجيل مفتوح ──
+    //    التعديل: الأسماء والأرقام والإجابات فقط (نفس عدد المقاعد والرموز والأسعار)، و ue يزيد واحداً
+    function sevdEditOk(o, d) {
+      return o.ownerUid == request.auth.uid
+        && sevdOpen()
+        && get(/databases/$(database)/documents/sevdev_schools/$(o.schoolId)).data.get('closed', false) != true
+        && d.diff(o).affectedKeys().hasOnly(['studentName', 'mobile', 'motherName', 'motherMobile', 'extras', 'extraMobiles', 'ans', 'ue', 'updatedAt'])
+        && d.get('ue', 0) == o.get('ue', 0) + 1
+        && d.size() <= 30
+        && d.studentName is string && d.studentName.size() >= 2 && d.studentName.size() <= 120
+        && d.extras is list && d.extras.size() == o.extras.size()
+        && (!('extraMobiles' in d) || (d.extraMobiles is list && d.extraMobiles.size() <= d.extras.size()))
+        && (o.mother == true || d.get('motherName', '') == o.get('motherName', ''))
+        && (!('ans' in d) || (d.ans is map && d.ans.size() <= 60));
+    }
+    //    الإلغاء: حذف التسجيل مع نقص عدّادي الحفلة (p_ و q_) بعدد مقاعده وعدّاد الرابط (s_) بواحد في نفس الطلب
+    function sevdCancelOk(regId, o) {
+      let pk = 'p_' + o.partyId;
+      let qk = 'q_' + o.partyId;
+      let sk = 's_' + o.schoolId;
+      return o.ownerUid == request.auth.uid
+        && sevdOpen()
+        && get(/databases/$(database)/documents/sevdev_schools/$(o.schoolId)).data.get('closed', false) != true
+        && (o.partyId == ''
+          || (getAfter(sevdCountPath(pk)).data.n == sevdCount(pk) - o.seats && getAfter(sevdCountPath(pk)).data.last == regId
+            && getAfter(sevdCountPath(qk)).data.n == sevdCount(qk) - o.seats && getAfter(sevdCountPath(qk)).data.last == regId))
+        && getAfter(sevdCountPath(sk)).data.n == sevdCount(sk) - 1 && getAfter(sevdCountPath(sk)).data.last == regId;
+    }
+    // صفحة البطاقة تتبع التسجيل: ما يتغيّر فيها يطابق التسجيل بعد الطلب
+    function sevdPassSync(rid) {
+      let ch = request.resource.data.diff(resource.data).affectedKeys();
+      let ra = getAfter(/databases/$(database)/documents/sevdev_regs/$(rid)).data;
+      return ch.hasOnly(['studentName', 'motherName', 'extras', 'tk', 'updatedAt'])
+        && (!ch.hasAny(['studentName']) || request.resource.data.studentName == ra.studentName)
+        && (!ch.hasAny(['motherName']) || request.resource.data.motherName == ra.get('motherName', ''))
+        && (!ch.hasAny(['extras']) || request.resource.data.extras == ra.extras)
+        && (!ch.hasAny(['tk']) || request.resource.data.tk == ra.tk);
+    }
+    // ── الكادر والضيوف ──
+    function sevdStaffPath(sk) {
+      return /databases/$(database)/documents/sevdev_staff/$(sk);
+    }
+    // الحد: حد المدرسة إن وُجد، وإلا الافتراضي من الإعدادات (١٠)
+    function sevdStaffLim(o) {
+      return o.get('cap', 0) > 0 ? o.get('cap', 0) : sevdSettings().get('staffCap', 10);
+    }
+    // عدّاد الحفلة تغيّر بالفرق الصحيح في نفس المعاملة
+    function sevdStaffCntOk(sk, key, delta) {
+      let a = getAfter(sevdCountPath(key)).data;
+      return a.n == sevdCount(key) + delta && a.last == 'staff_' + sk;
+    }
+    // الحفلة مفتوحة ولم تتجاوز سعتها بعد الزيادة
+    function sevdPartyRoom(pid) {
+      let party = get(/databases/$(database)/documents/sevdev_parties/$(pid)).data;
+      return party.get('open', false) == true
+        && (party.get('capacity', 0) == 0 || getAfter(sevdCountPath('p_' + pid)).data.n <= party.get('capacity', 0));
+    }
+    // نفس الحفلة: يتغيّر عدّادها بالفرق (والزيادة تحتاج مقاعد)؛ حفلة جديدة: يُنقص من القديمة ويُزاد على الجديدة
+    function sevdStaffSeatsOk(sk, o, d) {
+      let on = o.get('people', []).size();
+      let nn = d.people.size();
+      let op = o.get('partyId', '');
+      let np = d.partyId;
+      return (nn == 0 || np != '')
+        && (op == np
+          ? (on == nn || (sevdStaffCntOk(sk, 'p_' + np, nn - on) && (nn < on || sevdPartyRoom(np))))
+          : ((op == '' || on == 0 || sevdStaffCntOk(sk, 'p_' + op, 0 - on))
+             && (nn == 0 || (sevdStaffCntOk(sk, 'p_' + np, nn) && sevdPartyRoom(np)))));
+    }
+    // كتابة عدّاد من رابط المديرة: وثيقة الكادر رُفع rev فيها بنفس المعاملة، والعدّاد يخص حفلتها القديمة أو الجديدة
+    function sevdStaffBumped(sk, k) {
+      let b = get(sevdStaffPath(sk)).data;
+      let a = getAfter(sevdStaffPath(sk)).data;
+      return a.get('rev', 0) == b.get('rev', 0) + 1
+        && (k == 'p_' + a.get('partyId', '') || k == 'p_' + b.get('partyId', ''));
+    }
+    match /sevdev_staff/{sk} {
+      allow get: if true;
+      allow list: if isSevdAdmin()
+        || (sevdCanAny(['staff', 'summary', 'regs', 'export', 'gate']) && sevdInScope(resource.data.schoolId));
+      allow create, delete: if isSevdAdmin();
+      allow update: if isSevdAdmin() || (request.auth != null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['people', 'tks', 'partyId', 'rev', 'updatedAt'])
+        && request.resource.data.people is list
+        && request.resource.data.people.size() <= sevdStaffLim(resource.data)
+        && request.resource.data.partyId is string
+        && request.resource.data.rev == resource.data.get('rev', 0) + 1
+        && resource.data.get('closed', false) != true
+        && sevdOpen()
+        && sevdStaffSeatsOk(sk, resource.data, request.resource.data));
+    }
+
+    match /sevdev_settings/{docId} {
+      allow read: if true;
+      allow write: if isSevdAdmin();
+    }
+    // الحفلات: الكتابة للإدارة، ولحسابات الصلاحيات حسب ما أُعطي لها: p_add إضافة، p_edit تعديل (والفتح والإغلاق والأرشفة)، p_del حذف
+    function sevdPartyKeysOk(ks) {
+      return ks.hasOnly(['name', 'date', 'time', 'timeEnd', 'capacity', 'staffReserve', 'eventId', 'chairStart', 'open', 'updatedAt', 'show', 'arch']);
+    }
+    match /sevdev_parties/{id} {
+      allow read: if true;
+      allow write: if isSevdAdmin();
+      allow create: if sevdCanAny(['p_add']) && sevdPartyKeysOk(request.resource.data.keys())
+        && request.resource.data.get('capacity', 0) is int && request.resource.data.get('staffReserve', 0) is int;
+      allow update: if sevdCanAny(['p_edit']) && sevdPartyKeysOk(request.resource.data.diff(resource.data).affectedKeys())
+        && request.resource.data.get('capacity', 0) is int && request.resource.data.get('staffReserve', 0) is int;
+      allow delete: if sevdCanAny(['p_del']);
+    }
+    match /sevdev_schools/{schoolId} {
+      allow get: if true;
+      allow list: if isSevdAdmin() || isSevdUser();
+      allow write: if isSevdAdmin();
+    }
+    match /sevdev_counts/{k} {
+      allow read: if true;
+      allow write: if isSevdAdmin();
+      // عدّادا الحفلة الجديدة (صفر) من حساب له صلاحية إضافة الحفلات
+      allow create: if sevdCanAny(['p_add'])
+        && k.matches('^[pq]_[A-Za-z0-9]{10,40}$')
+        && request.resource.data.keys().hasOnly(['n', 'last'])
+        && request.resource.data.n == 0 && request.resource.data.last == 'admin'
+        && exists(/databases/$(database)/documents/sevdev_parties/$(k.split('_')[1]));
+      // من صفحة التسجيل: فقط مع إنشاء تسجيل جديد في نفس المعاملة
+      // أو من رابط المديرة: فقط مع تعديل قائمة الكادر في نفس المعاملة
+      allow create, update: if request.auth != null
+        && request.resource.data.keys().hasOnly(['n', 'last'])
+        && request.resource.data.n is int
+        && request.resource.data.last is string
+        && ((!exists(/databases/$(database)/documents/sevdev_regs/$(request.resource.data.last))
+             && existsAfter(/databases/$(database)/documents/sevdev_regs/$(request.resource.data.last)))
+          || (request.resource.data.last.matches('^staff_[A-Za-z0-9]{10,40}$')
+             && sevdStaffBumped(request.resource.data.last.split('_')[1], k))
+          // إضافة مرافقين لتسجيل موجود: التسجيل نفسه تتحقق منه قاعدة sevdev_regs (الزيادة والسعة)
+          || (k.matches('^[pq]_.+')
+             && exists(/databases/$(database)/documents/sevdev_regs/$(request.resource.data.last))
+             && getAfter(/databases/$(database)/documents/sevdev_regs/$(request.resource.data.last)).data.get('xr', 0)
+                == get(/databases/$(database)/documents/sevdev_regs/$(request.resource.data.last)).data.get('xr', 0) + 1
+             && (k == 'p_' + get(/databases/$(database)/documents/sevdev_regs/$(request.resource.data.last)).data.partyId
+               || k == 'q_' + get(/databases/$(database)/documents/sevdev_regs/$(request.resource.data.last)).data.partyId))
+          // إلغاء التسجيل من صاحبته: التسجيل يُحذف في نفس الطلب، والنقص الصحيح تتحقق منه قاعدة sevdev_regs (sevdCancelOk)
+          || (exists(/databases/$(database)/documents/sevdev_regs/$(request.resource.data.last))
+             && !existsAfter(/databases/$(database)/documents/sevdev_regs/$(request.resource.data.last))
+             && get(/databases/$(database)/documents/sevdev_regs/$(request.resource.data.last)).data.ownerUid == request.auth.uid
+             && (k == 'p_' + get(/databases/$(database)/documents/sevdev_regs/$(request.resource.data.last)).data.partyId
+               || k == 'q_' + get(/databases/$(database)/documents/sevdev_regs/$(request.resource.data.last)).data.partyId
+               || k == 's_' + get(/databases/$(database)/documents/sevdev_regs/$(request.resource.data.last)).data.schoolId)));
+    }
+    match /sevdev_regs/{regId} {
+      allow read: if isSevdAdmin()
+        || (request.auth != null && resource.data.ownerUid == request.auth.uid)
+        || (sevdCanAny(['regs', 'summary', 'export', 'gate']) && sevdInScope(resource.data.schoolId));
+      allow create: if isSevdAdmin() || (request.auth != null
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.serverAt == request.time
+        && sevdOpen()
+        && sevdValidReg(request.resource.data)
+        && sevdPrOk(request.resource.data)
+        && (!('tks' in request.resource.data) || (request.resource.data.tks is list && request.resource.data.tks.size() <= request.resource.data.seats))
+        && sevdCapsOk(regId, request.resource.data));
+      allow update: if isSevdAdmin() || (request.auth != null
+        && (sevdAddExOk(regId, resource.data, request.resource.data) || sevdEditOk(resource.data, request.resource.data)));
+      allow delete: if isSevdAdmin() || (request.auth != null && sevdCancelOk(regId, resource.data));
+    }
+    // صفحة البطاقة العامة sevdev_pass/{معرّف التسجيل}: الأسماء والرموز والحفلة فقط — بدون أرقام جوال
+    //   رابط البطاقات ticket.html?r=… يقرأ هذه الوثيقة فقط، ولا يصل للتسجيل نفسه
+    //   تُنشأ مع التسجيل في نفس الطلب (من صاحبة التسجيل)، وتتبعه عند الإضافة والتعديل، وتُحذف مع إلغائه
+    match /sevdev_pass/{rid} {
+      allow get: if true;
+      allow list: if isSevdAdmin();
+      allow create: if isSevdAdmin() || (request.auth != null
+        && !exists(/databases/$(database)/documents/sevdev_regs/$(rid))
+        && existsAfter(/databases/$(database)/documents/sevdev_regs/$(rid))
+        && getAfter(/databases/$(database)/documents/sevdev_regs/$(rid)).data.ownerUid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['studentName', 'mother', 'motherName', 'extras', 'tk', 'partyId', 'schoolId', 'updatedAt']));
+      // صاحبة التسجيل تحدّث صفحة بطاقتها لتطابق تسجيلها (الأسماء والرموز نفسها بالضبط)، مع الإضافة أو بعدها
+      allow update: if isSevdAdmin() || (request.auth != null
+        && getAfter(/databases/$(database)/documents/sevdev_regs/$(rid)).data.ownerUid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['studentName', 'mother', 'motherName', 'extras', 'tk', 'partyId', 'schoolId', 'updatedAt'])
+        && sevdPassSync(rid));
+      // تُحذف مع إلغاء التسجيل من صاحبته في نفس الطلب
+      allow delete: if isSevdAdmin() || (request.auth != null
+        && exists(/databases/$(database)/documents/sevdev_regs/$(rid))
+        && get(/databases/$(database)/documents/sevdev_regs/$(rid)).data.ownerUid == request.auth.uid
+        && !existsAfter(/databases/$(database)/documents/sevdev_regs/$(rid)));
+    }
+    // sevdev_forms/{id}: إجابات «النموذج المستقل» على الرابط العام أو رابط خاص (form.mode == 'form') — بدون حفلات ومقاعد
+    //   الإنشاء من صفحة الرابط إذا كان الرابط من نوع النموذج وغير مغلق، والقراءة والتعديل والحذف للإدارة
+    match /sevdev_forms/{fid} {
+      allow read, update, delete: if isSevdAdmin();
+      allow create: if isSevdAdmin() || (request.auth != null
+        && request.resource.data.keys().hasOnly(['linkId', 'ans', 'ownerUid', 'createdAt', 'serverAt'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.serverAt == request.time
+        && request.resource.data.linkId is string
+        && request.resource.data.ans is map && request.resource.data.ans.size() <= 60
+        && exists(/databases/$(database)/documents/sevdev_schools/$(request.resource.data.linkId))
+        && get(/databases/$(database)/documents/sevdev_schools/$(request.resource.data.linkId)).data.get('general', false) == true
+        && get(/databases/$(database)/documents/sevdev_schools/$(request.resource.data.linkId)).data.get('form', {}).get('mode', 'reg') == 'form'
+        && get(/databases/$(database)/documents/sevdev_schools/$(request.resource.data.linkId)).data.get('closed', false) != true);
+    }
+    // sevdev_private: بيانات للإدارة فقط (أرقام المشرفات sups) — لا تُقرأ من صفحات التسجيل
+    match /sevdev_private/{docId} {
+      allow read, write: if isSevdAdmin();
+    }
+    match /sevdev_students/{id} {
+      allow read: if isSevdAdmin() || (sevdCanAny(['students', 'regs', 'export']) && sevdAllSchools());
+      allow write: if isSevdAdmin();
+    }
+    // حسابات الصلاحيات: كل حساب يقرأ وثيقته فقط، والكتابة للإدارة
+    match /sevdev_users/{uid} {
+      allow read: if isSevdAdmin() || (request.auth != null && request.auth.uid == uid);
+      allow write: if isSevdAdmin();
+    }
+    // اسم المستخدم ← البريد الداخلي (يُقرأ عند الدخول فقط، بدون عرض القائمة)
+    match /sevdev_logins/{name} {
+      allow get: if true;
+      allow list, write: if isSevdAdmin();
+    }
+    // ── بطاقات الدخول: حالة الدخول لكل بطاقة sevdev_checkins/{رمز البطاقة} ──
+    //    يكتبها الماسح (حساب له صلاحية gate) أو الإدارة. معرّف الوثيقة = الرمز، فالدخول مرة واحدة فقط:
+    //    إنشاء ثانٍ لنفس الرمز يُرفض (تحديث)، حتى لو مُسح من بابين مختلفين
+    function sevdGate() {
+      return isSevdAdmin() || sevdCanAny(['gate']);
+    }
+    match /sevdev_checkins/{tid} {
+      allow read: if sevdGate() || sevdCanAny(['regs', 'summary']);
+      allow create: if sevdGate()
+        && request.resource.data.keys().hasOnly(['tid', 'partyId', 'kind', 'name', 'schoolId', 'ref', 'at', 'atMs', 'by', 'byName', 'src', 'dev'])
+        && request.resource.data.tid == tid
+        && tid.matches('^[A-Z0-9]{10}$')
+        && request.resource.data.partyId is string
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.at == request.time;
+      allow delete: if sevdGate();
+      allow update: if false;
+    }
+  }
+}

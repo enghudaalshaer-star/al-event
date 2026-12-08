@@ -1,0 +1,9 @@
+# النشر بـ Netlify CLI من هذا المجلد: netlify deploy --prod
+# (السحب والإفلات على موقع Netlify لا ينشر دوال الحافة، فتبقى معاينة واتساب بصورة مواكب النجاح لكل الروابط)
+[build]
+  publish = "."
+  edge_functions = "netlify/edge-functions"
+
+# مفتاح Firebase للويب عام بطبيعته (الحماية بقواعد Firestore)، فلا يوقف فحص الأسرار النشر بسببه
+[build.environment]
+  SECRETS_SCAN_SMART_DETECTION_OMIT_VALUES = "AIzaSyBUMQnbWFBuKyWbhUY-GkN90hUds-1JIsg"

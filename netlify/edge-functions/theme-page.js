@@ -20,8 +20,13 @@ export default async (request, context) => {
     if (img && /^data:/.test(t.ogImg)) { meta('property', 'og:image:width', '1200'); meta('property', 'og:image:height', '630'); meta('property', 'og:image:type', 'image/jpeg'); }
     meta('name', 'theme-color', t.c && t.c.pri);
   }
+  // عنوان الصفحة الصحيح من أول لحظة (بدل «مواكب النجاح» إلى أن يتحمّل Firebase)
+  if (th.title) {
+    h = h.replace('<h1 id="ph1">' + 'مواكب النجاح لعام 2026' + '</h1>', `<h1 id="ph1">${esc(th.title)}</h1>`);
+    if (!(t && t.ogTitle)) h = h.replace(/<title>[^<]*<\/title>/, `<title>${esc(th.title)}</title>`);
+  }
   const lite = t && Object.assign({}, t, { ogImg: undefined });
-  h = h.replace('<head>', `<head>\n<script>window.__THM=${JSON.stringify(lite || null).replace(/</g, '\\u003c')};</script>`);
+  h = h.replace('<head>', `<head>\n<script>window.__THM=${JSON.stringify(lite || null).replace(/</g, '\\u003c')};window.__TTL=${JSON.stringify(th.title || '').replace(/</g, '\\u003c')};</script>`);
   const headers = new Headers(res.headers); headers.delete('content-length'); headers.delete('etag');
   return new Response(h, { status: res.status, headers });
 };
